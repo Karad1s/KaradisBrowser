@@ -1,6 +1,7 @@
 using CefSharp;
 using CefSharp.Wpf;
 using Kar.HistoryPage;
+using System.IO;
 using System.Windows;
 
 namespace Kar
@@ -27,7 +28,12 @@ namespace Kar
 
             // Настройка параметров CefSettings для оптимизации производительности
             CefSettings settings = new CefSettings();
-            
+
+            settings.CachePath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "KaradisBrowser",
+                "CEF");
+
             // Включение аппаратного ускорения GPU и растеризации
             settings.CefCommandLineArgs.Add("enable_gpu", "1");
             settings.CefCommandLineArgs.Add("enable-gpu-rasterization", "1");

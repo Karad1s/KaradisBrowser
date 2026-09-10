@@ -148,7 +148,7 @@
             </Grid.ColumnDefinitions>
             <Grid Margin="2,2,2,0" shell:WindowChrome.IsHitTestVisibleInChrome="True" Grid.Column="0">
 
-                <ItemsControl ItemsSource="{Binding TabItems}">
+                <ItemsControl x:Name="TabsItemControl" ItemsSource="{Binding TabItems}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <local:TabPanel/>
@@ -172,7 +172,7 @@
                                         <Setter Property="BorderThickness" Value="0" />
 
                                         <Style.Triggers>
-                                            <!-- Hover state: flat-dock to the bottom search panel -->
+                                            
                                             <Trigger Property="IsMouseOver" Value="True">
                                                 <Setter Property="Background" Value="#222C3F"/>
                                                 <Setter Property="CornerRadius" Value="8,8,0,0"/>
@@ -182,7 +182,7 @@
                                                 <Setter Property="BorderThickness" Value="1,1,1,0"/>
                                             </Trigger>
 
-                                            <!-- Selected state: flat-dock and blend background perfectly with the search panel -->
+                                            
                                             <DataTrigger Value="True">
                                                 <DataTrigger.Binding>
                                                     <MultiBinding Converter="{StaticResource TabSelectionConverter}">
@@ -262,16 +262,30 @@
                         </DataTemplate>
 
                         <DataTemplate DataType = "{x:Type local:AddTabButton}">
-                            <Border Width="20" Height="20" CornerRadius="12" Background="#161d31" Cursor="Hand" VerticalAlignment="Center" Margin="5,0" BorderThickness="0">
-                                <Button Style="{StaticResource ChromeButtonStyle}" Command="{Binding DataContext.AddTabCommand, RelativeSource={RelativeSource AncestorType=Window} }" Margin="-2,0,0,0">
-                                    <Path Data="M4 0C4.36804 6.55429e-06 4.66674 0.298038 4.66699 0.666016V3.33301H7.33301C7.70121 3.33301 8 3.6318 8 4C7.99988 4.3681 7.70114 4.66602 7.33301 4.66602H4.66699V7.33301C4.66699 7.7012 4.36819 7.99999 4 8C3.6318 8 3.33301 7.70121 3.33301 7.33301V4.66602H0.666992C0.298865 4.66602 0.000115602 4.3681 0 4C0 3.6318 0.298793 3.33301 0.666992 3.33301H3.33301V0.666016C3.33326 0.298033 3.63196 -1.60876e-08 4 0Z" Fill="#B3B1B1"/>
-                                </Button>
+                            <Border Width="20" Height="20" 
+                                    CornerRadius="12" 
+                                    Background="#161d31" 
+                                    Cursor="Hand" VerticalAlignment="Center" 
+                                    Margin="5,0" BorderThickness="0"
+                                    PreviewMouseLeftButtonDown="AddTabButton_PreviewMouseLeftButtonDown">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseDirectlyOver" Value="True">
+                                                <Setter Property="Background" Value="#222c3f"/>
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+
+                                <Path Data="M4 0C4.36804 6.55429e-06 4.66674 0.298038 4.66699 0.666016V3.33301H7.33301C7.70121 3.33301 8 3.6318 8 4C7.99988 4.3681 7.70114 4.66602 7.33301 4.66602H4.66699V7.33301C4.66699 7.7012 4.36819 7.99999 4 8C3.6318 8 3.33301 7.70121 3.33301 7.33301V4.66602H0.666992C0.298865 4.66602 0.000115602 4.3681 0 4C0 3.6318 0.298793 3.33301 0.666992 3.33301H3.33301V0.666016C3.33326 0.298033 3.63196 -1.60876e-08 4 0Z" Fill="#B3B1B1" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                
                             </Border>
                         </DataTemplate>
                     </ItemsControl.Resources>
 
                 </ItemsControl>
-
+                <Canvas x:Name="AnimationOverlay" IsHitTestVisible="False" VerticalAlignment="Stretch" HorizontalAlignment="Stretch"/>
 
             </Grid>
             <StackPanel Orientation="Horizontal" 
@@ -518,18 +532,7 @@
                 </Popup>
             </StackPanel>
         </Grid>
-        <Grid x:Name="BrowserHost" Grid.Row="2" Background="Transparent" Grid.ColumnSpan="2">
-            <Grid.Triggers>
-                <EventTrigger RoutedEvent="Binding.TargetUpdated">
-                    <BeginStoryboard>
-                        <Storyboard>
-                            <DoubleAnimation Storyboard.TargetProperty="Opacity"
-                                             From="0.0" To="1.0"
-                                             Duration="0:0:0.3"/>
-                        </Storyboard>
-                    </BeginStoryboard>
-                </EventTrigger>
-            </Grid.Triggers>
+        <Grid x:Name="BrowserHost" Grid.Row="2" Background="#010101" Grid.ColumnSpan="2">
         </Grid>
     </Grid>
 </Window>

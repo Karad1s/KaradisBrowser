@@ -16,3 +16,5 @@
   gesture: "F5"
 - action: "ReopenClosedTab"
   gesture: "Ctrl+Shift+T"
+- action: "OpenInkognitoMode"
+  gesture: "Ctrl+Shift+P"

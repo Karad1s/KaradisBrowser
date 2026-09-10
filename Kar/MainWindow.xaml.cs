@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -9,10 +10,12 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Shapes;
 using CefSharp;
 using CefSharp.Wpf;
 using Kar.Handlers;
-using Microsoft.VisualBasic.Devices;
 
 namespace Kar
 {
@@ -371,13 +374,16 @@ namespace Kar
         /// </summary>
         private void UpdBrowserUI()
         {
+            var sw = Stopwatch.StartNew();
             var selectedTab = ViewModel.SelectedTab;
             if (selectedTab == null) return;
 
+            Debug.WriteLine($"[CEF] SelectedTab: {sw.ElapsedMilliseconds} ms");
             // Если для вкладки еще нет созданного веб-браузера в кэше, инициализируем его
             if (!_browserCache.ContainsKey(selectedTab))
             {
                 var newBrowser = new ChromiumWebBrowser();
+                Debug.WriteLine($"[CEF] ChromiumWebBrowser created: {sw.ElapsedMilliseconds} ms");
                 var downloadHandler = new CustomDownloadHandler();
                 
                 var browserOps = new CefSharpBrowserOperations(newBrowser);
@@ -438,18 +444,45 @@ namespace Kar
                 };
 
                 newBrowser.SetBinding(ChromiumWebBrowser.AddressProperty, myBinding);
+                Debug.WriteLine($"[CEF] Binding assigned: {sw.ElapsedMilliseconds} ms");
 
                 _browserCache[selectedTab] = newBrowser;
+
+                newBrowser.IsBrowserInitializedChanged += (s, e) =>
+                {
+                    Debug.WriteLine(
+                        $"[CEF] IsBrowserInitialized = {newBrowser.IsBrowserInitialized}, {sw.ElapsedMilliseconds} ms");
+                };
+                newBrowser.FrameLoadStart += (s, e) =>
+                {
+                    if (e.Frame.IsMain)
+                        Debug.WriteLine($"[CEF] FrameLoadStart: {e.Url}, {sw.ElapsedMilliseconds} ms");
+                };
+
+                newBrowser.FrameLoadEnd += (s, e) =>
+                {
+                    if (e.Frame.IsMain)
+                        Debug.WriteLine($"[CEF] FrameLoadEnd: {e.Url}, {sw.ElapsedMilliseconds} ms");
+                };
+
+                newBrowser.LoadingStateChanged += (s, e) =>
+                {
+                    Debug.WriteLine(
+                        $"[CEF] LoadingStateChanged: " +
+                        $"Loading={e.IsLoading}");
+                };
             }
 
-            var activeBrowser = _browserCache[selectedTab];
 
+            var activeBrowser = _browserCache[selectedTab];
+            Debug.WriteLine($"[CEF] Before Children.Add: {sw.ElapsedMilliseconds} ms");
             // Заменяем текущий отображаемый браузер на активный
             if (BrowserHost.Children.Count == 0 || BrowserHost.Children[0] != activeBrowser)
             {
                 BrowserHost.Children.Clear();
                 BrowserHost.Children.Add(activeBrowser);
             }
+            Debug.WriteLine($"[CEF] After Children.Add: {sw.ElapsedMilliseconds} ms");
         }
 
         /// <summary>
@@ -649,6 +682,96 @@ namespace Kar
             }
         }
 
+        private void AddTabButton_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            var btnBorder = sender as Border;
+            if (btnBorder == null) return;
+
+            e.Handled = true;
+            //Получение точных координат кнопки
+            System.Windows.Point btnInTopBar = btnBorder.TransformToAncestor(TopBar).Transform(new System.Windows.Point(0, 0));
+            System.Windows.Point canvasInTopBar = AnimationOverlay.TransformToAncestor(TopBar).Transform(new System.Windows.Point(0, 0));
+
+            System.Windows.Point btnPosition = new System.Windows.Point(
+                btnInTopBar.X - canvasInTopBar.X,
+                btnInTopBar.Y - canvasInTopBar.Y
+            );
+
+
+            double targetTabWidth = 140.0;
+
+            btnBorder.Opacity = 0;
+            // Копия кнопки новой вкладки
+            Border ghostCopy = new Border
+            {
+                Width = btnBorder.ActualWidth+4,
+                Height = btnBorder.ActualHeight+6,
+                Background = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#161D31")),
+                CornerRadius = new CornerRadius(8,8,0,0),
+                BorderBrush = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#14FFFFFF")),
+                BorderThickness = new Thickness(1,1,1,0),
+                
+                
+            };
+
+            // Оригинальная кнопка новой вкладки
+            Border ghostOriginal = new Border
+            {
+                Width = btnBorder.ActualWidth,
+                Height = btnBorder.ActualHeight,
+                Background = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#1AFFFFFF")),
+                CornerRadius = new CornerRadius(8),
+                RenderTransform = new TranslateTransform()
+            };
+
+            Canvas.SetLeft(ghostCopy, btnPosition.X);
+            Canvas.SetTop(ghostCopy, btnPosition.Y);
+            Canvas.SetLeft(ghostOriginal, btnPosition.X);
+            Canvas.SetTop(ghostOriginal, btnPosition.Y);
+
+            AnimationOverlay.Children.Add(ghostCopy);
+            AnimationOverlay.Children.Add(ghostOriginal);
+
+            Storyboard sb = new Storyboard();
+            Duration duration = new Duration(TimeSpan.FromMilliseconds(125));
+            CubicEase easing = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+            // Ориг кнопка уежает вправо на ширину вкладки
+            DoubleAnimation moveOriginalAnim = new DoubleAnimation
+            {
+                To = targetTabWidth + 4, // Сдвиг с margin
+                Duration = duration,
+                EasingFunction = easing
+            };
+            Storyboard.SetTarget(moveOriginalAnim, ghostOriginal);
+            Storyboard.SetTargetProperty(moveOriginalAnim, new PropertyPath("RenderTransform.(TranslateTransform.X)"));
+
+            // Копия увиличивается в ширину до размера вкладки
+            DoubleAnimation expandCopyWidthAnim = new DoubleAnimation
+            {
+                To = targetTabWidth,
+                Duration = duration,
+                EasingFunction = easing
+            };
+
+            Storyboard.SetTarget(expandCopyWidthAnim, ghostCopy);
+            Storyboard.SetTargetProperty(expandCopyWidthAnim, new PropertyPath(FrameworkElement.WidthProperty));
+
+            sb.Children.Add(moveOriginalAnim);
+            sb.Children.Add(expandCopyWidthAnim);
+
+            // Создаем вкладку по окончанию анимации
+            sb.Completed += (s, ev) =>
+            {
+                AnimationOverlay.Children.Clear();
+                btnBorder.Opacity = 1;
+
+                if (DataContext is MainViewModel vm && vm.AddTabCommand.CanExecute(null)) vm.AddTabCommand.Execute(null);
+            };
+            sb.Begin();
+        }
+
+
         /// <summary>
         /// Регистрирует мост настроек настроек с JS для указанного инстанса ChromiumWebBrowser.
         /// </summary>
@@ -768,6 +891,11 @@ namespace Kar
 
         private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
+        }
+
+        private void Border_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+
         }
     }
 }
