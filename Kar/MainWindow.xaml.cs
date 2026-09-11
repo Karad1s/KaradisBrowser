@@ -80,7 +80,7 @@ namespace Kar
 
             this.DataContext = ViewModel;
             SetupTabManager();
-            UpdBrowserUI();
+            Loaded += MainWindow_Loaded;
         }
 
         /// <summary>
@@ -105,6 +105,11 @@ namespace Kar
         {
             IntPtr handle = new WindowInteropHelper(this).Handle;
             HwndSource.FromHwnd(handle)?.AddHook(WindowProc);
+        }
+
+        private void MainWindow_Loaded(object sender, RoutedEventArgs e)
+        {
+            UpdBrowserUI();
         }
 
         /// <summary>
@@ -379,99 +384,123 @@ namespace Kar
             if (selectedTab == null) return;
 
             Debug.WriteLine($"[CEF] SelectedTab: {sw.ElapsedMilliseconds} ms");
-            // Если для вкладки еще нет созданного веб-браузера в кэше, инициализируем его
-            if (!_browserCache.ContainsKey(selectedTab))
+
+            if (_browserCache.TryGetValue(selectedTab,out var cachedBrowser))
             {
-                var newBrowser = new ChromiumWebBrowser();
-                Debug.WriteLine($"[CEF] ChromiumWebBrowser created: {sw.ElapsedMilliseconds} ms");
-                var downloadHandler = new CustomDownloadHandler();
-                
-                var browserOps = new CefSharpBrowserOperations(newBrowser);
-                selectedTab.BrowserOperations = browserOps;
-
-                // Регистрация обработчиков событий
-                downloadHandler.DownloadStateChanged += OnDownloadStateChanged;
-                newBrowser.MenuHandler = new CustomMenuHandler();
-                newBrowser.LifeSpanHandler = new CustomLifeSpanHandler(url => ViewModel.AddNewTab(url), url => OpenPopupInWindow(url));
-                newBrowser.RequestHandler = new CustomRequestHandler(url => ViewModel.AddNewTab(url));
-                newBrowser.KeyboardHandler = new CustomKeyboardHandler(this);
-                newBrowser.DownloadHandler = downloadHandler;
-
-                // Настройка поддержки интеграции C# с JS (загрузка истории, настроек и сессий в HTML)
-                newBrowser.JavascriptObjectRepository.Settings.LegacyBindingEnabled = true;
-                newBrowser.JavascriptObjectRepository.Register("SettingsHandler", new SettingBridge(), options: BindingOptions.DefaultBinder);
-                newBrowser.JavascriptObjectRepository.Register("csharpSettingsBridge", ViewModel.AppSettingsBridge, options: BindingOptions.DefaultBinder);
-                newBrowser.JavascriptObjectRepository.Register("HistoryBridgeCStoJS", new HistoryPage.HistoryBridge(), options: BindingOptions.DefaultBinder);
-                newBrowser.JavascriptObjectRepository.Register("HomeBridgeCStoJS", new Homepage.HomeBridgeCStoJS(newBrowser), options: BindingOptions.DefaultBinder);
-
-                // Обработчик события изменения заголовка веб-страницы (сохраняет страницы в историю посещений)
-                newBrowser.TitleChanged += async (s, args) =>
+                if(BrowserHost.Children.Count == 0 || BrowserHost.Children[0] != cachedBrowser)
                 {
-                    Dispatcher.Invoke(() =>
-                    {
-                        selectedTab.Title = args.NewValue.ToString() ?? "Загрузка...";
-                    });
-
-                    var webBrowser = (ChromiumWebBrowser)s;
-                    string CurrentUrl = webBrowser.Address;
-                    string pageTitle = args.NewValue.ToString() ?? "Без названия";
-
-                    // Пропускаем служебные страницы при сохранении в историю
-                    if (string.IsNullOrWhiteSpace(CurrentUrl) || CurrentUrl.StartsWith("chrome-devtools://") || CurrentUrl.StartsWith("file://") ||
-                    CurrentUrl.StartsWith("chrome://") || CurrentUrl == "about:blank")
-                    {
-                        return;
-                    }
-
-                    try
-                    {
-                        await App.HistoryRepo.SaveQueryAsync(CurrentUrl, pageTitle);
-                    }
-                    catch (Exception ex)
-                    {
-                        System.Diagnostics.Debug.WriteLine($"Ошибка при сохранении истории: {ex.Message}");
-                    }
-                };
-
-                newBrowser.DisplayHandler = new CustomDisplayHandler(selectedTab, Dispatcher, ToggleFullScreen);
-
-                // Двусторонняя привязка свойства адреса веб-страницы
-                System.Windows.Data.Binding myBinding = new System.Windows.Data.Binding("Url")
-                {
-                    Source = selectedTab,
-                    NotifyOnTargetUpdated = true,
-                    Mode = BindingMode.TwoWay,
-                };
-
-                newBrowser.SetBinding(ChromiumWebBrowser.AddressProperty, myBinding);
-                Debug.WriteLine($"[CEF] Binding assigned: {sw.ElapsedMilliseconds} ms");
-
-                _browserCache[selectedTab] = newBrowser;
-
-                newBrowser.IsBrowserInitializedChanged += (s, e) =>
-                {
-                    Debug.WriteLine(
-                        $"[CEF] IsBrowserInitialized = {newBrowser.IsBrowserInitialized}, {sw.ElapsedMilliseconds} ms");
-                };
-                newBrowser.FrameLoadStart += (s, e) =>
-                {
-                    if (e.Frame.IsMain)
-                        Debug.WriteLine($"[CEF] FrameLoadStart: {e.Url}, {sw.ElapsedMilliseconds} ms");
-                };
-
-                newBrowser.FrameLoadEnd += (s, e) =>
-                {
-                    if (e.Frame.IsMain)
-                        Debug.WriteLine($"[CEF] FrameLoadEnd: {e.Url}, {sw.ElapsedMilliseconds} ms");
-                };
-
-                newBrowser.LoadingStateChanged += (s, e) =>
-                {
-                    Debug.WriteLine(
-                        $"[CEF] LoadingStateChanged: " +
-                        $"Loading={e.IsLoading}");
-                };
+                    BrowserHost.Children.Clear();
+                    BrowserHost.Children.Add(cachedBrowser);
+                }
+                return;
             }
+            if(!TryGetBrowserSize(out var browserSize))
+            {
+                Dispatcher.BeginInvoke(
+                    System.Windows.Threading.DispatcherPriority.Loaded,
+                    new Action(UpdBrowserUI));
+                return;
+            }
+
+            var newBrowser = new ChromiumWebBrowser();
+            Debug.WriteLine($"[CEF] ChromiumWebBrowser created: {sw.ElapsedMilliseconds} ms");
+
+            var downloadHandler = new CustomDownloadHandler();
+
+            var browserOps = new CefSharpBrowserOperations(newBrowser);
+            selectedTab.BrowserOperations = browserOps;
+
+            // Handlers
+
+            downloadHandler.DownloadStateChanged += OnDownloadStateChanged;
+            newBrowser.MenuHandler = new CustomMenuHandler();
+
+            newBrowser.LifeSpanHandler = new CustomLifeSpanHandler(url => ViewModel.AddNewTab(url), url => OpenPopupInWindow(url));
+            newBrowser.RequestHandler = new CustomRequestHandler(url => ViewModel.AddNewTab(url));
+            newBrowser.KeyboardHandler = new CustomKeyboardHandler(this);
+            newBrowser.DownloadHandler = downloadHandler;
+
+            // Js bridges
+
+            newBrowser.JavascriptObjectRepository.Settings.LegacyBindingEnabled = true;
+            newBrowser.JavascriptObjectRepository.Register("SettingsHandler", new SettingBridge(), options: BindingOptions.DefaultBinder);
+            newBrowser.JavascriptObjectRepository.Register("csharpSettingsBridge", ViewModel.AppSettingsBridge, options: BindingOptions.DefaultBinder);
+            newBrowser.JavascriptObjectRepository.Register("HistoryBridgeCStoJS", new HistoryPage.HistoryBridge(), options: BindingOptions.DefaultBinder);
+            newBrowser.JavascriptObjectRepository.Register("HomeBridgeCStoJS", new Homepage.HomeBridgeCStoJS(newBrowser), options: BindingOptions.DefaultBinder);
+
+            // Title
+
+            newBrowser.TitleChanged += async (s, args) =>
+            {
+                Dispatcher.Invoke(() =>
+                {
+                    selectedTab.Title = args.NewValue.ToString() ?? "Загрузка...";
+                });
+
+                var webBrowser = (ChromiumWebBrowser)s;
+                string CurrentUrl = webBrowser.Address;
+                string pageTitle = args.NewValue.ToString() ?? "Без названия";
+
+                // Пропускаем служебные страницы при сохранении в историю
+                if (string.IsNullOrWhiteSpace(CurrentUrl) || CurrentUrl.StartsWith("chrome-devtools://") || CurrentUrl.StartsWith("file://") ||
+                CurrentUrl.StartsWith("chrome://") || CurrentUrl == "about:blank")
+                {
+                    return;
+                }
+
+                try
+                {
+                    await App.HistoryRepo.SaveQueryAsync(CurrentUrl, pageTitle);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"Ошибка при сохранении истории: {ex.Message}");
+                }
+            };
+
+            newBrowser.DisplayHandler = new CustomDisplayHandler(selectedTab, Dispatcher, ToggleFullScreen);
+
+            // Address binding
+            System.Windows.Data.Binding myBinding = new System.Windows.Data.Binding("Url")
+            {
+                Source = selectedTab,
+                NotifyOnTargetUpdated = true,
+                Mode = BindingMode.TwoWay,
+            };
+
+            newBrowser.SetBinding(ChromiumWebBrowser.AddressProperty, myBinding);
+            Debug.WriteLine($"[CEF] Binding assigned: {sw.ElapsedMilliseconds} ms");
+
+            // Loading
+
+            newBrowser.LoadingStateChanged += OnNewBrowserLoadingStateChanged;
+
+            _browserCache[selectedTab] = newBrowser;
+
+            newBrowser.IsBrowserInitializedChanged += (s, e) =>
+            {
+                Debug.WriteLine(
+                    $"[CEF] IsBrowserInitialized = {newBrowser.IsBrowserInitialized}, {sw.ElapsedMilliseconds} ms");
+            };
+            newBrowser.FrameLoadStart += (s, e) =>
+            {
+                if (e.Frame.IsMain)
+                    Debug.WriteLine($"[CEF] FrameLoadStart: {e.Url}, {sw.ElapsedMilliseconds} ms");
+            };
+
+            newBrowser.FrameLoadEnd += (s, e) =>
+            {
+                if (e.Frame.IsMain)
+                    Debug.WriteLine($"[CEF] FrameLoadEnd: {e.Url}, {sw.ElapsedMilliseconds} ms");
+            };
+
+            newBrowser.LoadingStateChanged += (s, e) =>
+            {
+                Debug.WriteLine(
+                    $"[CEF] LoadingStateChanged: " +
+                    $"Loading={e.IsLoading}");
+            };
+            
 
 
             var activeBrowser = _browserCache[selectedTab];
@@ -483,6 +512,40 @@ namespace Kar
                 BrowserHost.Children.Add(activeBrowser);
             }
             Debug.WriteLine($"[CEF] After Children.Add: {sw.ElapsedMilliseconds} ms");
+        }
+
+        private void OnNewBrowserLoadingStateChanged(object sender, LoadingStateChangedEventArgs e)
+        {
+            if (e.IsLoading) return;
+
+            var browser = (ChromiumWebBrowser)sender;
+
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render,
+                new Action(() =>
+                {
+                    var tab = _browserCache
+                        .FirstOrDefault(x => x.Value == browser)
+                        .Key;
+
+                    // Вкладка уже закрыта.
+                    if (tab == null)
+                        return;
+
+                    // Пользователь уже переключился
+                    // на другую вкладку.
+                    if (ViewModel.SelectedTab != tab)
+                        return;
+
+                    if (BrowserHost.Children.Count == 0 ||
+                        BrowserHost.Children[0] != browser)
+                    {
+                        BrowserHost.Children.Clear();
+                        BrowserHost.Children.Add(browser);
+                    }
+
+                    browser.LoadingStateChanged -= OnNewBrowserLoadingStateChanged;
+                })
+                );
         }
 
         /// <summary>
@@ -680,6 +743,15 @@ namespace Kar
                     downloads.RemoveAt(downloads.Count - 1);
                 }
             }
+        }
+
+        private bool TryGetBrowserSize(out System.Windows.Size size)
+        {
+            size = new System.Windows.Size(
+                Math.Max(1, BrowserHost.ActualWidth),
+                Math.Max(1, BrowserHost.ActualHeight)
+                );
+            return BrowserHost.ActualWidth > 0 && BrowserHost.ActualHeight > 0;
         }
 
         private void AddTabButton_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
