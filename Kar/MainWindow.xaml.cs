@@ -345,16 +345,19 @@ namespace Kar
             if (e.Key == Key.Enter)
             {
                 e.Handled = true;
+
+                SuggestionPopup.IsOpen = false;
+
                 string userInput = UrlTextBox.Text;
                 string currentTabEngine = ViewModel.SelectedTab?.CurrentSearchEngine ?? "Google";
-                System.Diagnostics.Debug.WriteLine($"Для вкладки выбран: '{currentTabEngine}'\nГлобально: '{ViewModel.GlobalSearchEngine}'");
+                Debug.WriteLine($"Для вкладки выбран: '{currentTabEngine}'\nГлобально: '{ViewModel.GlobalSearchEngine}'");
 
                 string currentSearchEngine = ViewModel.SelectedTab?.CurrentSearchEngine ?? "Google";
                 string finalUrl = ViewModel.FormatSearchQuery(userInput, currentSearchEngine);
 
                 if (ViewModel.SelectedTab != null) ViewModel.SelectedTab.Url = finalUrl;
                 NegativeToUrl(userInput);
-                System.Windows.Input.Keyboard.ClearFocus();
+                Keyboard.ClearFocus();
             }
         }
 

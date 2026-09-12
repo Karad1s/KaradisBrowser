@@ -30,7 +30,7 @@
             <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Width" Value="25"/>
+            <Setter Property="Width" Value="34"/>
             <Setter Property="VerticalAlignment" Value="Stretch"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -47,18 +47,86 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="Background" Value="#757575"/>
+                                <Setter TargetName="border" Property="Background" Value="#101625"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="border" Property="Background" Value="#828282"/>
+                                <Setter TargetName="border" Property="Background" Value="#101625"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
-
         </Style>
 
+        <Style x:Key="CloseButtonStyle" TargetType="Button">
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Width" Value="25"/>
+            <Setter Property="VerticalAlignment" Value="Stretch"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border" 
+                        Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        
+                        SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="#b61522"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="#b61522"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ChangeSearchSystemStyle" TargetType="ToggleButton">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Cursor" Value="Hand"/>
+
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="ButtonBorder" Background="{TemplateBinding Background}" CornerRadius="10,0,0,10" Padding="10,0">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <!-- Наведение -->
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ButtonBorder" Property="Background" Value="#222c3f"/>
+                            </Trigger>
+
+                            <!-- Нажатие -->
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ButtonBorder"
+                                Property="Background"
+                                Value="#2D3A52"/>
+                            </Trigger>
+
+                            <!-- Меню открыто -->
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="ButtonBorder"
+                                Property="Background"
+                                Value="#1E293B"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style TargetType="{x:Type TabControl}">
             <Setter Property="Template">
                 <Setter.Value>
@@ -131,8 +199,9 @@
 
     <Grid x:Name = "RootGrid">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="3*"/>
-            <ColumnDefinition Width="1021*"/>
+            <ColumnDefinition Width="0*"/>
+            <ColumnDefinition Width="0*"/>
+            <ColumnDefinition/>
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
             <RowDefinition x:Name="TopRow" Height="34"/>
@@ -140,7 +209,7 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0" x:Name="TopBar" Background="#0b0f19" Grid.ColumnSpan="2">
+        <Grid Grid.Row="0" x:Name="TopBar" Background="#0b0f19" Grid.ColumnSpan="4">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
@@ -172,7 +241,7 @@
                                         <Setter Property="BorderThickness" Value="0" />
 
                                         <Style.Triggers>
-                                            
+
                                             <Trigger Property="IsMouseOver" Value="True">
                                                 <Setter Property="Background" Value="#222C3F"/>
                                                 <Setter Property="CornerRadius" Value="8,8,0,0"/>
@@ -182,7 +251,7 @@
                                                 <Setter Property="BorderThickness" Value="1,1,1,0"/>
                                             </Trigger>
 
-                                            
+
                                             <DataTrigger Value="True">
                                                 <DataTrigger.Binding>
                                                     <MultiBinding Converter="{StaticResource TabSelectionConverter}">
@@ -279,7 +348,7 @@
                                 </Border.Style>
 
                                 <Path Data="M4 0C4.36804 6.55429e-06 4.66674 0.298038 4.66699 0.666016V3.33301H7.33301C7.70121 3.33301 8 3.6318 8 4C7.99988 4.3681 7.70114 4.66602 7.33301 4.66602H4.66699V7.33301C4.66699 7.7012 4.36819 7.99999 4 8C3.6318 8 3.33301 7.70121 3.33301 7.33301V4.66602H0.666992C0.298865 4.66602 0.000115602 4.3681 0 4C0 3.6318 0.298793 3.33301 0.666992 3.33301H3.33301V0.666016C3.33326 0.298033 3.63196 -1.60876e-08 4 0Z" Fill="#B3B1B1" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                
+
                             </Border>
                         </DataTemplate>
                     </ItemsControl.Resources>
@@ -293,24 +362,25 @@
                         VerticalAlignment="Stretch"
                         Panel.ZIndex="10" 
                         Grid.Column="1">
-                <Button Style="{StaticResource ChromeButtonStyle}" Width="30" Height="30" Click="MinimizeButton_Click" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                <Button Style="{StaticResource ChromeButtonStyle}" Width="34" Height="34" Click="MinimizeButton_Click" shell:WindowChrome.IsHitTestVisibleInChrome="True">
                     <Rectangle Width="15" Height="2" RadiusY="1" RadiusX="1" Fill="#D9D9D9"/>
                 </Button>
-                <Button Style="{StaticResource ChromeButtonStyle}" Width="30" Height="30"  Click="MaximizeButton_Click" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                <Button Style="{StaticResource ChromeButtonStyle}" Width="34" Height="34"  Click="MaximizeButton_Click" shell:WindowChrome.IsHitTestVisibleInChrome="True">
                     <Path Data="M15 14C15 14.5523 14.5523 15 14 15H1C0.447715 15 0 14.5523 0 14V1C0 0.447715 0.447715 0 1 0H14C14.5523 0 15 0.447715 15 1V14ZM3 2C2.44771 2 2 2.44772 2 3V12C2 12.5523 2.44772 13 3 13H12C12.5523 13 13 12.5523 13 12V3C13 2.44771 12.5523 2 12 2H3Z" Fill="#D9D9D9"/>
 
                 </Button>
-                <Button Style="{StaticResource ChromeButtonStyle}" Width="30" Height="30"  Click="CloseButton_Click" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                <Button Style="{StaticResource CloseButtonStyle}" Width="34" Height="34"  Click="CloseButton_Click" shell:WindowChrome.IsHitTestVisibleInChrome="True">
                     <Path Data="M12.5577 0.41901C13.1164 -0.13967 14.0224 -0.13967 14.5811 0.41901C15.1398 0.977693 15.1398 1.88378 14.5811 2.44245L9.52253 7.50006L14.5811 12.5577C15.1397 13.1163 15.1397 14.0224 14.5811 14.5811C14.0225 15.1398 13.1164 15.1398 12.5577 14.5811L7.50006 9.5235L2.44245 14.5811C1.88378 15.1398 0.977693 15.1398 0.41901 14.5811C-0.13967 14.0224 -0.13967 13.1164 0.41901 12.5577L5.47663 7.50006L0.41901 2.44245C-0.13967 1.88377 -0.13967 0.97769 0.41901 0.41901C0.977645 -0.139515 1.88281 -0.139478 2.44147 0.41901L7.49909 5.47663L12.5577 0.41901Z" Fill="#D9D9D9"/>
 
                 </Button>
             </StackPanel>
         </Grid>
 
-        <Grid Grid.Row="1" Background="#161D31" Grid.ColumnSpan="2">
+        <Grid Grid.Row="1" Background="#161D31" Grid.ColumnSpan="4">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="65*"/>
-                <ColumnDefinition Width="447*"/>
+                <ColumnDefinition Width="137*"/>
+                <ColumnDefinition Width="91*"/>
+                <ColumnDefinition Width="852*"/>
             </Grid.ColumnDefinitions>
             <!-- Строка управления -->
             <StackPanel HorizontalAlignment="Left" Orientation="Horizontal" VerticalAlignment="Center" Width="140" Margin="10,0,0,0" Grid.ColumnSpan="2">
@@ -332,8 +402,8 @@
                     Height="32" 
                     Width="710" 
                     VerticalAlignment="Center"
-                    Margin="27,0,157,0" 
-                    Grid.Column="1">
+                    Margin="52,0,181,0" 
+                    Grid.Column="1" Grid.ColumnSpan="2">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -346,7 +416,8 @@
                                   Background="Transparent" 
                                   BorderThickness="0" 
                                   BorderBrush="Transparent" 
-                                  Cursor="Hand">
+                                  Cursor="Hand"
+                                  Style="{StaticResource ChangeSearchSystemStyle}">
                         <TextBlock Text="{Binding SelectedSearchSystem.Name}" Foreground="White" VerticalAlignment="Center"/>
                     </ToggleButton>
                     <Popup IsOpen="{Binding IsSearchMenuOpen,Mode=TwoWay}"
@@ -480,7 +551,7 @@
                     </Grid>
                 </Grid>
             </Border>
-            <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center" Width="140" Margin="0,0,10,0" Grid.Column="1">
+            <StackPanel HorizontalAlignment="Left" Orientation="Horizontal" VerticalAlignment="Center" Width="140" Margin="702,0,0,0" Grid.Column="2">
                 <Button Width="25" Height="25" BorderThickness="0" Background="Transparent" Cursor="Hand" Style="{StaticResource ChromeButtonStyle}" Command="{Binding DataContext.SettingsCommand, RelativeSource={RelativeSource AncestorType=Window}}" >
                     <!-- Settings -->
                     <Path Data="M6.90153 1.2531C7.27905 -0.417668 9.65983 -0.417734 10.0373 1.2531C10.2819 2.33602 11.5243 2.85075 12.4631 2.25799C13.9114 1.34346 15.5945 3.02739 14.6798 4.47576C14.0876 5.4143 14.6022 6.65678 15.6847 6.90154C17.3556 7.27897 17.3556 9.65985 15.6847 10.0373C14.6022 10.2821 14.0873 11.5245 14.6798 12.4631C15.5945 13.9115 13.9114 15.5945 12.4631 14.6799C11.5245 14.0873 10.2821 14.6022 10.0373 15.6847C9.65984 17.3556 7.27896 17.3556 6.90153 15.6847C6.65677 14.6022 5.4143 14.0876 4.47575 14.6799C3.02739 15.5945 1.34347 13.9114 2.25797 12.4631C2.85074 11.5244 2.33601 10.2819 1.25309 10.0373C-0.417733 9.65984 -0.417662 7.27907 1.25309 6.90154C2.33591 6.65695 2.85048 5.41443 2.25797 4.47576C1.34335 3.02737 3.02736 1.34336 4.47575 2.25799C5.41442 2.85049 6.65694 2.33592 6.90153 1.2531ZM8.46989 3.93963C5.96793 3.93973 3.93972 5.96795 3.93962 8.4699C3.93988 10.9717 5.96803 13.0001 8.46989 13.0002C10.9716 12.9999 12.9999 10.9716 13.0002 8.4699C13.0001 5.96804 10.9717 3.93989 8.46989 3.93963Z" Fill="#D9D9D9"/>
@@ -532,7 +603,7 @@
                 </Popup>
             </StackPanel>
         </Grid>
-        <Grid x:Name="BrowserHost" Grid.Row="2" Background="#010101" Grid.ColumnSpan="2">
+        <Grid x:Name="BrowserHost" Grid.Row="2" Background="#010101" Grid.ColumnSpan="4">
         </Grid>
     </Grid>
 </Window>
