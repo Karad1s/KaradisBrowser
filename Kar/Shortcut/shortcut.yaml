@@ -10,7 +10,7 @@
   gesture: "Ctrl+j"
 - action: "ToggleFullScreen"
   gesture: "F11"
-- action: "ShowDevTool"
+- action: "ShowDevTools"
   gesture: "F12"
 - action: "Reload"
   gesture: "F5"

@@ -13,9 +13,12 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
+using WinState = System.Windows.WindowState;
 using CefSharp;
+using CefSharp.DevTools.Target;
 using CefSharp.Wpf;
 using Kar.Handlers;
+using System.Windows.Threading;
 
 namespace Kar
 {
@@ -24,13 +27,16 @@ namespace Kar
     /// </summary>
     public partial class MainWindow : Window
     {
-        private WindowState _prevWindowState;
+        private WinState _prevWindowState;
         private WindowStyle _prevWindowStyle;
         private ResizeMode _prevResizeMode;
 
         private Rect _normalWindowBounds;
 
         private readonly Dictionary<TabViewModel, ChromiumWebBrowser> _browserCache = new Dictionary<TabViewModel, ChromiumWebBrowser>();
+
+        private bool _devToolsVisible = false;
+        private TabViewModel? _devToolsTab;
 
         public MainViewModel ViewModel { get; set; }
 
@@ -88,7 +94,7 @@ namespace Kar
         /// </summary>
         private void MainWindow_StateChanged(object sender, EventArgs e)
         {
-            if (this.WindowState == WindowState.Maximized)
+            if (this.WindowState == WinState.Maximized)
             {
                 this.BorderThickness = new Thickness(0);
             }
@@ -136,20 +142,20 @@ namespace Kar
         /// <summary>
         /// Сворачивает окно приложения.
         /// </summary>
-        private void MinimizeButton_Click(object sender, RoutedEventArgs e) => this.WindowState = WindowState.Minimized;
+        private void MinimizeButton_Click(object sender, RoutedEventArgs e) => this.WindowState = WinState.Minimized;
 
         /// <summary>
         /// Разворачивает окно на весь экран или восстанавливает его прежний размер.
         /// </summary>
         private void MaximizeButton_Click(object sender, RoutedEventArgs e)
         {
-            if (this.WindowState == WindowState.Maximized)
+            if (this.WindowState == WinState.Maximized)
             {
-                this.WindowState = WindowState.Normal;
+                this.WindowState = WinState.Normal;
             }
             else
             {
-                this.WindowState = WindowState.Maximized;
+                this.WindowState = WinState.Maximized;
             }
         }
 
@@ -193,7 +199,7 @@ namespace Kar
                     _prevWindowStyle = this.WindowStyle;
                     _prevResizeMode = this.ResizeMode;
 
-                    if (this.WindowState == WindowState.Normal)
+                    if (this.WindowState == WinState.Normal)
                     {
                         _normalWindowBounds = new Rect(this.Left, this.Top, this.Width, this.Height);
                     }
@@ -203,7 +209,7 @@ namespace Kar
                     // Убираем рамки и разворачиваем на полный экран
                     this.WindowStyle = WindowStyle.None;
                     this.ResizeMode = ResizeMode.NoResize;
-                    this.WindowState = WindowState.Normal;
+                    this.WindowState = WinState.Normal;
 
                     this.MaxHeight = double.PositiveInfinity;
                     this.MaxWidth = double.PositiveInfinity;
@@ -227,9 +233,9 @@ namespace Kar
                     this.MaxHeight = workArea.Height;
                     this.MaxWidth = workArea.Width;
 
-                    if (_prevWindowState == WindowState.Normal)
+                    if (_prevWindowState == WinState.Normal)
                     {
-                        this.WindowState = WindowState.Normal;
+                        this.WindowState = WinState.Normal;
                         this.Left = _normalWindowBounds.Left;
                         this.Top = _normalWindowBounds.Top;
                         this.Width = _normalWindowBounds.Width;
@@ -371,6 +377,7 @@ namespace Kar
                 if (e.PropertyName == nameof(ViewModel.SelectedTab))
                 {
                     UpdBrowserUI();
+                    //UpdDevTools();
                 }
             };
         }
@@ -386,17 +393,35 @@ namespace Kar
             var selectedTab = ViewModel.SelectedTab;
             if (selectedTab == null) return;
 
+            if (_devToolsVisible && _devToolsTab != selectedTab)
+            {
+                if(_devToolsTab!=null&&_browserCache.TryGetValue(_devToolsTab,out var oldbrowser))
+                {
+                    if (oldbrowser.IsBrowserInitialized)
+                    {
+                        oldbrowser.GetBrowser().CloseDevTools();
+                    }
+                }
+                DevTools.Height = new GridLength(0);
+
+                _devToolsVisible = false;
+                _devToolsTab = null;
+            }
+
             Debug.WriteLine($"[CEF] SelectedTab: {sw.ElapsedMilliseconds} ms");
 
             if (_browserCache.TryGetValue(selectedTab,out var cachedBrowser))
             {
-                if(BrowserHost.Children.Count == 0 || BrowserHost.Children[0] != cachedBrowser)
+                if(BrowserViewHost.Children.Count == 0 || BrowserViewHost.Children[0] != cachedBrowser)
                 {
-                    BrowserHost.Children.Clear();
-                    BrowserHost.Children.Add(cachedBrowser);
+                    BrowserViewHost.Children.Clear();
+                    BrowserViewHost.Children.Add(cachedBrowser);
                 }
+
                 return;
             }
+
+
             if(!TryGetBrowserSize(out var browserSize))
             {
                 Dispatcher.BeginInvoke(
@@ -457,7 +482,7 @@ namespace Kar
                 }
                 catch (Exception ex)
                 {
-                    System.Diagnostics.Debug.WriteLine($"Ошибка при сохранении истории: {ex.Message}");
+                    Debug.WriteLine($"Ошибка при сохранении истории: {ex.Message}");
                 }
             };
 
@@ -509,10 +534,10 @@ namespace Kar
             var activeBrowser = _browserCache[selectedTab];
             Debug.WriteLine($"[CEF] Before Children.Add: {sw.ElapsedMilliseconds} ms");
             // Заменяем текущий отображаемый браузер на активный
-            if (BrowserHost.Children.Count == 0 || BrowserHost.Children[0] != activeBrowser)
+            if (BrowserViewHost.Children.Count == 0 || BrowserViewHost.Children[0] != activeBrowser)
             {
-                BrowserHost.Children.Clear();
-                BrowserHost.Children.Add(activeBrowser);
+                BrowserViewHost.Children.Clear();
+                BrowserViewHost.Children.Add(activeBrowser);
             }
             Debug.WriteLine($"[CEF] After Children.Add: {sw.ElapsedMilliseconds} ms");
         }
@@ -539,11 +564,11 @@ namespace Kar
                     if (ViewModel.SelectedTab != tab)
                         return;
 
-                    if (BrowserHost.Children.Count == 0 ||
-                        BrowserHost.Children[0] != browser)
+                    if (BrowserViewHost.Children.Count == 0 ||
+                        BrowserViewHost.Children[0] != browser)
                     {
-                        BrowserHost.Children.Clear();
-                        BrowserHost.Children.Add(browser);
+                        BrowserViewHost.Children.Clear();
+                        BrowserViewHost.Children.Add(browser);
                     }
 
                     browser.LoadingStateChanged -= OnNewBrowserLoadingStateChanged;
@@ -575,11 +600,24 @@ namespace Kar
             if (!_browserCache.ContainsKey(tab)) return;
 
             var browser = _browserCache[tab];
+
+            if(_devToolsTab == tab)
+            {
+                if (browser.IsBrowserInitialized)
+                {
+                    browser.GetBrowser().CloseDevTools();
+                }
+
+                DevTools.Height = new GridLength(0);
+                _devToolsVisible = false;
+                _devToolsTab = null;
+            }
+
             BindingOperations.ClearAllBindings(browser);
 
-            if (BrowserHost.Children.Contains(browser))
+            if (BrowserViewHost.Children.Contains(browser))
             {
-                BrowserHost.Children.Clear();
+                BrowserViewHost.Children.Clear();
             }
 
             browser.Dispose();
@@ -595,20 +633,187 @@ namespace Kar
             {
                 var selectedTab = ViewModel.SelectedTab;
 
-                if (selectedTab != null && _browserCache.TryGetValue(selectedTab, out var browser))
+                if (selectedTab == null)
+                    return;
+
+                if (!_browserCache.TryGetValue(selectedTab, out var browser))
+                    return;
+
+                if (!browser.IsBrowserInitialized)
                 {
-                    var windowInfo = new WindowInfo();
-
-                    var helper = new WindowInteropHelper(this);
-                    IntPtr hostHandle = helper.Handle;
-
-                    // Позиционируем DevTools внутри окна браузера
-                    windowInfo.SetAsChild(hostHandle, (int)browser.ActualWidth - 500, 0, (int)browser.ActualWidth, (int)browser.ActualHeight);
-
-                    browser.ShowDevTools(windowInfo);
+                    Debug.WriteLine("[DevTools] Браузер ещё не инициализирован.");
+                    return;
                 }
+
+                // DevTools уже открыты для текущей вкладки -> закрываем
+                if (_devToolsVisible && _devToolsTab == selectedTab)
+                {
+                    browser.GetBrowser().CloseDevTools();
+
+                    DevTools.Height = new GridLength(0);
+
+                    _devToolsVisible = false;
+                    _devToolsTab = null;
+
+                    Debug.WriteLine("[DevTools] Закрыт.");
+
+                    return;
+                }
+
+                // Закрываем DevTools предыдущей вкладки
+                if (_devToolsVisible && _devToolsTab != null)
+                {
+                    if (_browserCache.TryGetValue(_devToolsTab, out var oldBrowser))
+                    {
+                        if (oldBrowser.IsBrowserInitialized)
+                        {
+                            oldBrowser.GetBrowser().CloseDevTools();
+                        }
+                    }
+
+                    _devToolsVisible = false;
+                    _devToolsTab = null;
+                }
+
+                double devToolsHeight = Math.Max(
+                    250,
+                    BrowserHost.ActualHeight * 0.40
+                );
+
+                DevTools.Height = new GridLength(devToolsHeight);
+
+                // Принудительно пересчитываем WPF layout
+                DevToolsHost.UpdateLayout();
+
+                if (DevToolsHost.HostHandle == IntPtr.Zero)
+                {
+                    Debug.WriteLine("[DevTools] HostHandle ещё не создан.");
+
+                    Dispatcher.BeginInvoke(
+                        DispatcherPriority.Loaded,
+                        new Action(() =>
+                        {
+                            OpenDevTools(selectedTab, browser);
+                        }));
+
+                    return;
+                }
+
+                OpenDevTools(selectedTab, browser);
             });
         }
+        private void OpenDevTools(
+                TabViewModel selectedTab,
+                ChromiumWebBrowser browser)
+        {
+            if (!_browserCache.ContainsKey(selectedTab))
+                return;
+
+            if (!browser.IsBrowserInitialized)
+                return;
+
+            DevToolsHost.UpdateLayout();
+
+            if (DevToolsHost.HostHandle == IntPtr.Zero)
+            {
+                Debug.WriteLine("[DevTools] HostHandle всё ещё равен нулю.");
+                return;
+            }
+
+            int width = Math.Max(
+                1,
+                (int)DevToolsHost.ActualWidth
+            );
+
+            int height = Math.Max(
+                1,
+                (int)DevToolsHost.ActualHeight
+            );
+
+            var windowInfo = new WindowInfo();
+
+            windowInfo.SetAsChild(
+                DevToolsHost.HostHandle,
+                0,
+                0,
+                width,
+                height
+            );
+
+            browser.GetBrowser().ShowDevTools(windowInfo);
+
+            _devToolsVisible = true;
+            _devToolsTab = selectedTab;
+
+            Debug.WriteLine(
+                $"[DevTools] Открыт внутри окна: {width}x{height}"
+            );
+        }
+
+
+
+        //private void UpdDevTools()
+        //{
+        //    if (!_devToolsVisible) return;
+
+        //    var selectedTab = ViewModel.SelectedTab;
+
+        //    if(selectedTab == null)
+        //    {
+        //        CloseDevTools();
+        //        return;
+        //    }
+        //    if (_devToolsCache.TryGetValue(selectedTab, out var devTools))
+        //    {
+        //        DevToolsHost.Children.Clear();
+        //        DevToolsHost.Children.Add(devTools);
+        //    }
+        //    else CloseDevTools();
+        //}
+
+        //private void OpenDevTools(TabViewModel tab, ChromiumWebBrowser browser)
+        //{
+        //    if (_devToolsCache.TryGetValue(tab, out var existingDevTools))
+        //    {
+        //        DevToolsHost.Children.Clear();
+        //        DevToolsHost.Children.Add(existingDevTools);
+
+        //        BrowserView.Height = new GridLength(1, GridUnitType.Star);
+        //        DevTools.Height = new GridLength(350);
+
+        //        _devToolsVisible = true;
+        //        return;
+        //    }
+        //    string devToolsUrl = browser.GetDevToolsUrl();
+
+        //    if (string.IsNullOrWhiteSpace(devToolsUrl)) return;
+
+        //    var devToolsBrowser = new ChromiumWebBrowser
+        //    {
+        //        Address = devToolsUrl
+        //    };
+
+        //    _devToolsCache[tab] = devToolsBrowser;
+
+        //    DevToolsHost.Children.Clear();
+        //    DevToolsHost.Children.Add(devToolsBrowser);
+
+        //    BrowserView.Height = new GridLength(1, GridUnitType.Star);
+        //    DevTools.Height = new GridLength(350);
+
+        //    _devToolsVisible = true;
+
+        //    Debug.WriteLine($"[DevTools] Окно отладки открыто во вкладке {tab.Title}");
+        //}
+
+        //private void CloseDevTools()
+        //{
+        //    DevToolsHost.Children.Clear();
+        //    BrowserView.Height = new GridLength(1, GridUnitType.Star);
+        //    DevTools.Height = new GridLength(0);
+
+        //    _devToolsVisible = false;
+        //}
 
         /// <summary>
         /// Загружает горячие клавиши из файла конфигурации shortcut.yaml 
@@ -646,13 +851,13 @@ namespace Kar
                             case "ToggleFullScreen":
                                 targetCommand = new RelayCommand(_ =>
                                 {
-                                    if (WindowState != WindowState.Maximized)
+                                    if (WindowState != WinState.Maximized)
                                     {
-                                        ToggleFullScreen(WindowState == WindowState.Maximized);
+                                        ToggleFullScreen(WindowState == WinState.Maximized);
                                     }
                                     else
                                     {
-                                        ToggleFullScreen(WindowState == WindowState.Normal);
+                                        ToggleFullScreen(WindowState == WinState.Normal);
                                     }
                                 }); 
                                 break;
@@ -751,10 +956,10 @@ namespace Kar
         private bool TryGetBrowserSize(out System.Windows.Size size)
         {
             size = new System.Windows.Size(
-                Math.Max(1, BrowserHost.ActualWidth),
-                Math.Max(1, BrowserHost.ActualHeight)
+                Math.Max(1, BrowserViewHost.ActualWidth),
+                Math.Max(1, BrowserViewHost.ActualHeight)
                 );
-            return BrowserHost.ActualWidth > 0 && BrowserHost.ActualHeight > 0;
+            return BrowserViewHost.ActualWidth > 0 && BrowserViewHost.ActualHeight > 0;
         }
 
         private void AddTabButton_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)

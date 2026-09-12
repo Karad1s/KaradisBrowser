@@ -604,6 +604,16 @@
             </StackPanel>
         </Grid>
         <Grid x:Name="BrowserHost" Grid.Row="2" Background="#010101" Grid.ColumnSpan="4">
+            <Grid.RowDefinitions>
+                <RowDefinition x:Name="BrowserView" Height="*"/>
+                <RowDefinition x:Name="DevTools" Height="0"/>
+            </Grid.RowDefinitions>
+
+            <Grid x:Name="BrowserViewHost" Grid.Row="0"/>
+            <Grid x:Name="DevToolsCont" Grid.Row="1" Background="#1e1e1e">
+                <local:DevToolsHost x:Name="DevToolsHost"/>
+            </Grid>
+
         </Grid>
     </Grid>
 </Window>
