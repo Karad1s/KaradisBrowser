@@ -20,15 +20,15 @@ namespace Kar
     /// </summary>
     public class MainViewModel : INotifyPropertyChanged
     {
-        private TabViewModel _selectedTab;
+        private TabViewModel? _selectedTab;
         private readonly IDispatcherService _dispatcherService;
         private readonly SessionManager _sessionManager = new SessionManager();
         private bool _isSearchMenuOpen;
-        private SearchSystem _selectedSearchSystem;
+        private SearchSystem? _selectedSearchSystem;
         private string _globalSearchEngine = "Google";
 
-        private static readonly HttpClient HttpClient = new HttpClient();
         private readonly ObservableCollection<string> _searchSuggestions = new ObservableCollection<string>();
+        private int _searchSuggestionRequestId;
         
         // Стек для хранения URL адресов недавно закрытых вкладок для возможности их повторного открытия
         private Stack<string> _recentlyClosedUrls = new Stack<string>();
@@ -59,10 +59,7 @@ namespace Kar
         /// </summary>
         public SearchSystem SelectedSearchSystem
         {
-            get
-            {
-                return _selectedSearchSystem ?? LocalSearchSystems.FirstOrDefault();
-            }
+            get => _selectedSearchSystem ?? LocalSearchSystems[0];
             set
             {
                 if (_selectedSearchSystem != value)
@@ -73,7 +70,7 @@ namespace Kar
                     // Закрываем выпадающее меню после выбора
                     IsSearchMenuOpen = false;
 
-                    if(_selectedSearchSystem != null)
+                    if (_selectedSearchSystem != null && SelectedTab != null)
                     {
                         // Обновляем поисковик для текущей активной вкладки
                         SelectedTab.CurrentSearchEngine = _selectedSearchSystem.Name;
@@ -117,7 +114,7 @@ namespace Kar
 
         public ObservableCollection<string> SearchSuggestions => _searchSuggestions;
 
-        public TabViewModel SelectedTab
+        public TabViewModel? SelectedTab
         {
             get => _selectedTab;
             set
@@ -170,14 +167,15 @@ namespace Kar
             CloseTabCommand = new RelayCommand(obj =>
             {
                 var tab = obj as TabViewModel ?? SelectedTab;
+                if (tab == null)
+                {
+                    return;
+                }
 
-                if(tab != null)
+                if (!string.IsNullOrWhiteSpace(tab.Url))
                 {
                     // Сохраняем URL закрытой вкладки в стек для быстрого восстановления
-                    if (!string.IsNullOrWhiteSpace(tab.Url))
-                    {
-                        _recentlyClosedUrls.Push(tab.Url);
-                    };
+                    _recentlyClosedUrls.Push(tab.Url);
                 }
                 int index = Tabs.IndexOf(tab);
 
@@ -394,36 +392,42 @@ namespace Kar
         /// <param name="query">Текст запроса, введенный пользователем.</param>
         public async Task LoadSearchSuggestionsAsync(string query)
         {
+            int requestId = Interlocked.Increment(ref _searchSuggestionRequestId);
             _dispatcherService.Invoke(() => _searchSuggestions.Clear());
             if (string.IsNullOrWhiteSpace(query)) return;
 
             try
             {
-                string url = $"{BrowserConfig.GoogleSuggestionsApiUrl}{Uri.EscapeDataString(query)}";
-                var response = await HttpClient.GetStringAsync(url);
-
-                using (JsonDocument json = JsonDocument.Parse(response))
+                var suggestions = await SearchSuggestionService.FetchAsync(query).ConfigureAwait(false);
+                if (requestId != Volatile.Read(ref _searchSuggestionRequestId))
                 {
-                    // Google API возвращает JSON массив: [query, [suggestion1, suggestion2, ...]]
-                    var list = json.RootElement[1]
-                        .EnumerateArray()
-                        .Select(x => x.GetString())
-                        .Where(x => x != null)
-                        .Cast<string>()
-                        .ToList();
-
-                    _dispatcherService.Invoke(() =>
-                    {
-                        foreach (var suggestion in list)
-                        {
-                            _searchSuggestions.Add(suggestion);
-                        }
-                    });
+                    return;
                 }
+
+                _dispatcherService.Invoke(() =>
+                {
+                    if (requestId != _searchSuggestionRequestId)
+                    {
+                        return;
+                    }
+
+                    foreach (var suggestion in suggestions)
+                    {
+                        _searchSuggestions.Add(suggestion);
+                    }
+                });
             }
-            catch (Exception ex)
+            catch (HttpRequestException ex)
             {
-                System.Diagnostics.Debug.WriteLine($"[Suggestions] Error fetching suggestions: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"[Suggestions] Не удалось получить подсказки: {ex.Message}");
+            }
+            catch (TaskCanceledException ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[Suggestions] Истекло время ожидания: {ex.Message}");
+            }
+            catch (JsonException ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[Suggestions] Ответ сервиса имеет неверный формат: {ex.Message}");
             }
         }
 

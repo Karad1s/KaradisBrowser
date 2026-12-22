@@ -2,6 +2,8 @@ using CefSharp;
 using CefSharp.Wpf;
 using Kar.HistoryPage;
 using System.IO;
+using System.Diagnostics;
+using System.Threading.Tasks;
 using System.Windows;
 
 namespace Kar
@@ -15,7 +17,7 @@ namespace Kar
         /// <summary>
         /// Репозиторий для хранения и управления историей поиска и посещений.
         /// </summary>
-        public static ISearchHistoryRepository HistoryRepo { get; private set; }
+        public static ISearchHistoryRepository HistoryRepo { get; private set; } = null!;
 
         /// <summary>
         /// Вызывается при запуске приложения. Инициализирует CefSharp (Chromium Embedded Framework),
@@ -23,8 +25,14 @@ namespace Kar
         /// </summary>
         /// <param name="e">Аргументы события запуска.</param>
         protected override async void OnStartup(StartupEventArgs e)
-        {   
+        {
             base.OnStartup(e);
+            var startupTimer = Stopwatch.StartNew();
+
+            SQLitePCL.Batteries.Init();
+            HistoryRepo = new SqliteSearchHistoryRepository("history.db");
+            var historyTimer = Stopwatch.StartNew();
+            Task historyInitialization = Task.Run(() => HistoryRepo.InitializeAsync());
 
             // Настройка параметров CefSettings для оптимизации производительности
             CefSettings settings = new CefSettings();
@@ -50,14 +58,21 @@ namespace Kar
             settings.CefCommandLineArgs.Add("disable-web-security", "1");
             
             // Инициализация инфраструктуры CEF
-            Cef.Initialize(settings, performDependencyCheck: true, browserProcessHandler: null);
-            
-            // Инициализация SQLite провайдера базы данных
-            SQLitePCL.Batteries.Init();
-            
-            // Создание и асинхронная инициализация таблицы истории
-            HistoryRepo = new SqliteSearchHistoryRepository("history.db");
-            await HistoryRepo.InitializeAsync();
+            var cefTimer = Stopwatch.StartNew();
+            if (!Cef.Initialize(settings, performDependencyCheck: true, browserProcessHandler: null))
+            {
+                throw new InvalidOperationException("Не удалось инициализировать CefSharp.");
+            }
+            Debug.WriteLine($"[Startup] CEF инициализирован за {cefTimer.ElapsedMilliseconds} мс.");
+
+            await historyInitialization;
+            Debug.WriteLine($"[Startup] База истории готова за {historyTimer.ElapsedMilliseconds} мс.");
+
+            var mainWindow = new MainWindow();
+            MainWindow = mainWindow;
+            ShutdownMode = ShutdownMode.OnMainWindowClose;
+            mainWindow.Show();
+            Debug.WriteLine($"[Startup] Главное окно создано за {startupTimer.ElapsedMilliseconds} мс.");
         }
 
         /// <summary>

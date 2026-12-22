@@ -59,7 +59,7 @@ namespace Kar.Settings
         /// Событие, возникающее при успешном сохранении настроек.
         /// Позволяет другим компонентам приложения (например, UI) реагировать на изменение конфигурации.
         /// </summary>
-        public event Action<string> OnSettingsSaved;
+        public event Action<string>? OnSettingsSaved;
 
         /// <summary>
         /// Инициализирует новый экземпляр моста настроек с использованием внедрения зависимостей (DI).
@@ -136,6 +136,11 @@ namespace Kar.Settings
             if (!_supportedBrowsers.ContainsKey(browserName)) return "Ошибка: Браузер не найден.";
 
             var options = JsonSerializer.Deserialize<ImportOptions>(optionsJson);
+            if (options == null)
+            {
+                return "Ошибка: параметры импорта отсутствуют.";
+            }
+
             string dataPath = _supportedBrowsers[browserName].DataPath;
 
             //Структура вызовов парсера

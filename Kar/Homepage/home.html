@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ru">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -15,7 +15,10 @@
         <div class="Circle4"></div>
     </div>
     <div class="SearchBar">
-        <input type="text" id="SearchInput" placeholder="Поиск..." autofocus>
+        <input type="search" id="SearchInput" placeholder="Поиск..." autofocus
+               autocomplete="off" role="combobox" aria-autocomplete="list"
+               aria-expanded="false" aria-controls="SearchSuggestions">
+        <ul id="SearchSuggestions" class="SearchSuggestions" role="listbox" hidden></ul>
     </div>
     <div class="GridMostPopular" id="PopularSitesGrid">
 

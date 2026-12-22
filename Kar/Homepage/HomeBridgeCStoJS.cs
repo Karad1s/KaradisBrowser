@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text.Json;
 using System.Threading.Tasks;
 using CefSharp;
 using CefSharp.Wpf;
@@ -11,14 +12,27 @@ namespace Kar.Homepage
     {
         private readonly ChromiumWebBrowser _browser;
         private readonly NetworkSpeedMonitor _networkSpeedMonitor;
+        private readonly Func<string, string> _resolveSearchUrl;
         private bool _disposed;
 
-        public HomeBridgeCStoJS(ChromiumWebBrowser browser)
+        public HomeBridgeCStoJS(ChromiumWebBrowser browser, Func<string, string> resolveSearchUrl)
         {
             _browser = browser ?? throw new ArgumentNullException(nameof(browser));
+            _resolveSearchUrl = resolveSearchUrl ?? throw new ArgumentNullException(nameof(resolveSearchUrl));
             _networkSpeedMonitor = new NetworkSpeedMonitor();
             _networkSpeedMonitor.SpeedUpd += OnSpeedUpdated;
             _browser.FrameLoadStart += Browser_FrameLoadStart;
+        }
+
+        public async Task<string> GetSearchSuggestions(string query)
+        {
+            var suggestions = await SearchSuggestionService.FetchAsync(query).ConfigureAwait(false);
+            return JsonSerializer.Serialize(suggestions);
+        }
+
+        public string ResolveSearchUrl(string query)
+        {
+            return _resolveSearchUrl(query);
         }
 
         public void StartNetworkMonitor()

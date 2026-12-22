@@ -58,7 +58,7 @@ namespace Kar
 
         private TabViewModel? _devToolsTab;
 
-        public MainViewModel ViewModel { get; set; }
+        public MainViewModel ViewModel { get; set; } = null!;
 
         /// <summary>
         /// Конструктор главного окна. Инициализирует компоненты, 
@@ -82,7 +82,8 @@ namespace Kar
             // Обработчик удаления вкладки — очищает кэш браузера для предотвращения утечек памяти
             ViewModel.Tabs.CollectionChanged += (s, e) =>
             {
-                if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Remove)
+                if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Remove &&
+                    e.OldItems != null)
                 {
                     foreach (TabViewModel oldTab in e.OldItems)
                     {
@@ -128,7 +129,7 @@ namespace Kar
         /// <summary>
         /// Регистрирует перехватчик (Hook) оконных сообщений Windows для кастомной обработки геометрии окна.
         /// </summary>
-        private void MainWindow_SourceInitialized(object sender, EventArgs e)
+        private void MainWindow_SourceInitialized(object? sender, EventArgs e)
         {
             IntPtr handle = new WindowInteropHelper(this).Handle;
             HwndSource.FromHwnd(handle)?.AddHook(WindowProc);
@@ -310,12 +311,12 @@ namespace Kar
         {
             if (string.IsNullOrWhiteSpace(query)) return;
 
-            if (ViewModel.SelectedTab != null)
+            if (ViewModel.SelectedTab is { } selectedTab)
             {
-                string currentSearchEngine = ViewModel.SelectedTab.CurrentSearchEngine ?? ViewModel.GlobalSearchEngine;
+                string currentSearchEngine = selectedTab.CurrentSearchEngine ?? ViewModel.GlobalSearchEngine;
                 string finalUrl = ViewModel.FormatSearchQuery(query, currentSearchEngine);
 
-                ViewModel.SelectedTab.Url = finalUrl;
+                selectedTab.Url = finalUrl;
             }
         }
 
@@ -621,7 +622,9 @@ namespace Kar
             newBrowser.JavascriptObjectRepository.Register("SettingsHandler", new SettingBridge(), options: BindingOptions.DefaultBinder);
             newBrowser.JavascriptObjectRepository.Register("csharpSettingsBridge", ViewModel.AppSettingsBridge, options: BindingOptions.DefaultBinder);
             newBrowser.JavascriptObjectRepository.Register("HistoryBridgeCStoJS", new HistoryPage.HistoryBridge(), options: BindingOptions.DefaultBinder);
-            var homeBridge = new Homepage.HomeBridgeCStoJS(newBrowser);
+            var homeBridge = new Homepage.HomeBridgeCStoJS(
+                newBrowser,
+                query => ViewModel.FormatSearchQuery(query, selectedTab.CurrentSearchEngine));
             _homeBridgeCache[selectedTab] = homeBridge;
             newBrowser.JavascriptObjectRepository.Register("HomeBridgeCStoJS", homeBridge, options: BindingOptions.DefaultBinder);
 
@@ -723,11 +726,9 @@ namespace Kar
             Debug.WriteLine($"[CEF] After Children.Add: {sw.ElapsedMilliseconds} ms");
         }
 
-        private void OnNewBrowserLoadingStateChanged(object sender, LoadingStateChangedEventArgs e)
+        private void OnNewBrowserLoadingStateChanged(object? sender, LoadingStateChangedEventArgs e)
         {
-            if (e.IsLoading) return;
-
-            var browser = (ChromiumWebBrowser)sender;
+            if (e.IsLoading || sender is not ChromiumWebBrowser browser) return;
 
             Dispatcher.BeginInvoke(DispatcherPriority.Render,
                 new Action(() =>
@@ -1177,7 +1178,8 @@ namespace Kar
                             case "Reload":
                                 targetCommand = new RelayCommand(_ =>
                                 {
-                                    if (ViewModel.SelectedTab != null && _browserCache.TryGetValue(ViewModel.SelectedTab, out var browser))
+                                    if (ViewModel.SelectedTab is { } selectedTab &&
+                                        _browserCache.TryGetValue(selectedTab, out var browser))
                                     {
                                         browser.Reload();
                                     }
@@ -1237,7 +1239,7 @@ namespace Kar
         /// <summary>
         /// Обработчик обновления статуса загрузки. Обновляет модель недавних загрузок.
         /// </summary>
-        private void OnDownloadStateChanged(object sender, DownloadItem e)
+        private void OnDownloadStateChanged(object? sender, DownloadItem e)
         {
             var downloads = ViewModel.RecentDownloads;
             var existingItem = downloads.FirstOrDefault(d => d.Id == e.Id);

@@ -45,7 +45,7 @@ namespace Kar.Handlers
         public bool OnBeforePopup(IWebBrowser chromiumWebBrowser, IBrowser browser, IFrame frame, string targetUrl, string targetFrameName, WindowOpenDisposition targetDisposition, bool userGesture, IPopupFeatures popupFeatures, IWindowInfo windowInfo, IBrowserSettings browserSettings, ref bool noJavascriptAccess, out IWebBrowser newBrowser)
         {
             // Отменяем стандартное создание браузера
-            newBrowser = null;
+            newBrowser = null!;
 
             // Передаем выполнение в главный UI-поток WPF
             System.Windows.Application.Current.Dispatcher.Invoke(() =>

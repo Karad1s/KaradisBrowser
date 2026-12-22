@@ -14,7 +14,7 @@ namespace Kar.Handlers
         /// Событие, передающее информацию о текущем состоянии загрузки.
         /// Используется для обновления элементов интерфейса главного окна (например, прогресс-бара).
         /// </summary>
-        public event EventHandler<DownloadItem> DownloadStateChanged;
+        public event EventHandler<DownloadItem>? DownloadStateChanged;
 
         /// <summary>
         /// Проверяет, разрешено ли скачивание по данному URL.

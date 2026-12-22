@@ -26,7 +26,7 @@ namespace Kar
 
         // Внешние эндпоинты
         public static readonly string ChromeExtensionsUrl = "https://chromewebstore.google.com/category/extensions";
-        public static readonly string GoogleSuggestionsApiUrl = "http://suggestqueries.google.com/complete/search?client=firefox&q=";
+        public static readonly string GoogleSuggestionsApiUrl = "https://suggestqueries.google.com/complete/search?client=firefox&q=";
 
         // Кастомные протоколы или резервные ключи
         public static readonly string AboutHome = "about:home";

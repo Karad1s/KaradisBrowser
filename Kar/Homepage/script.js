@@ -1,12 +1,141 @@
 const input = document.getElementById('SearchInput');
+const suggestionList = document.getElementById('SearchSuggestions');
+let suggestionTimer;
+let suggestionRequestId = 0;
+let suggestions = [];
+let activeSuggestionIndex = -1;
 
-// Обработка поиска
-input.addEventListener('keypress', function (e) {
-    if (e.key === "Enter") {
-        const query = input.value;
-        if (query.trim() !== "") {
-            window.location.href = "https://www.google.com/search?q=" + encodeURIComponent(query);
+async function getHomeBridge() {
+    if (typeof CefSharp === "undefined" || typeof CefSharp.BindObjectAsync !== "function") {
+        return null;
+    }
+
+    await CefSharp.BindObjectAsync("HomeBridgeCStoJS");
+    return typeof HomeBridgeCStoJS === "undefined" ? null : HomeBridgeCStoJS;
+}
+
+function hideSuggestions() {
+    suggestionRequestId++;
+    suggestions = [];
+    activeSuggestionIndex = -1;
+    suggestionList.replaceChildren();
+    suggestionList.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+}
+
+function renderSuggestions(items) {
+    suggestions = items;
+    activeSuggestionIndex = -1;
+    suggestionList.replaceChildren();
+
+    items.forEach((suggestion, index) => {
+        const item = document.createElement("li");
+        item.id = `search-suggestion-${index}`;
+        item.setAttribute("role", "option");
+        item.setAttribute("aria-selected", "false");
+        item.textContent = suggestion;
+        item.addEventListener("mousedown", event => event.preventDefault());
+        item.addEventListener("click", () => {
+            input.value = suggestion;
+            hideSuggestions();
+            submitSearch(suggestion);
+        });
+        suggestionList.appendChild(item);
+    });
+
+    suggestionList.hidden = items.length === 0;
+    input.setAttribute("aria-expanded", String(items.length > 0));
+}
+
+function setActiveSuggestion(index) {
+    if (suggestions.length === 0) {
+        return;
+    }
+
+    activeSuggestionIndex = (index + suggestions.length) % suggestions.length;
+    Array.from(suggestionList.children).forEach((item, itemIndex) => {
+        const selected = itemIndex === activeSuggestionIndex;
+        item.setAttribute("aria-selected", String(selected));
+        if (selected) {
+            input.setAttribute("aria-activedescendant", item.id);
         }
+    });
+}
+
+function scheduleSuggestions() {
+    clearTimeout(suggestionTimer);
+    const query = input.value.trim();
+
+    if (query.length < 2 || /^https?:\/\//i.test(query)) {
+        hideSuggestions();
+        return;
+    }
+
+    const requestId = ++suggestionRequestId;
+    suggestionTimer = setTimeout(async () => {
+        try {
+            const bridge = await getHomeBridge();
+            if (!bridge || requestId !== suggestionRequestId) {
+                return;
+            }
+
+            const response = await bridge.getSearchSuggestions(query);
+            if (requestId !== suggestionRequestId || input.value.trim() !== query) {
+                return;
+            }
+
+            const items = JSON.parse(response);
+            renderSuggestions(Array.isArray(items) ? items : []);
+        } catch (error) {
+            if (requestId === suggestionRequestId) {
+                hideSuggestions();
+            }
+            console.error("Не удалось загрузить подсказки поиска:", error);
+        }
+    }, 180);
+}
+
+async function submitSearch(query) {
+    const value = query.trim();
+    if (!value) {
+        return;
+    }
+
+    try {
+        const bridge = await getHomeBridge();
+        const url = bridge
+            ? bridge.resolveSearchUrl(value)
+            : `https://www.google.com/search?q=${encodeURIComponent(value)}`;
+        window.location.href = url;
+    } catch (error) {
+        console.error("Не удалось выполнить поиск:", error);
+    }
+}
+
+input.addEventListener("input", scheduleSuggestions);
+input.addEventListener("keydown", event => {
+    if (event.key === "ArrowDown" && !suggestionList.hidden) {
+        event.preventDefault();
+        setActiveSuggestion(activeSuggestionIndex + 1);
+    } else if (event.key === "ArrowUp" && !suggestionList.hidden) {
+        event.preventDefault();
+        setActiveSuggestion(activeSuggestionIndex <= 0 ? suggestions.length - 1 : activeSuggestionIndex - 1);
+    } else if (event.key === "Escape") {
+        hideSuggestions();
+    } else if (event.key === "Enter") {
+        event.preventDefault();
+        const query = activeSuggestionIndex >= 0
+            ? suggestions[activeSuggestionIndex]
+            : input.value;
+        hideSuggestions();
+        submitSearch(query);
+    }
+});
+
+document.addEventListener("pointerdown", event => {
+    if (!event.target.closest(".SearchBar")) {
+        hideSuggestions();
     }
 });
 
@@ -80,12 +209,10 @@ function formatSpeed(bytesPerSecond){
 }
 
 function startNetworkMonitor(){
-    if(typeof CefSharp === "undefined"){
-        return;
-    }
-
-    CefSharp.BindObjectAsync("HomeBridgeCStoJS").then(function(){
-        HomeBridgeCStoJS.startNetworkMonitor();
+    getHomeBridge().then(function(bridge){
+        if (bridge) {
+            bridge.startNetworkMonitor();
+        }
     }).catch(function(error){
         console.error("Не удалось запустить монитор скорости:", error);
     })
