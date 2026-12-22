@@ -1,4 +1,7 @@
 using System.Windows;
+using System.Runtime.CompilerServices;
+
+[assembly: InternalsVisibleTo("Kar.Tests")]
 
 [assembly: ThemeInfo(
     ResourceDictionaryLocation.None,            // Где находятся словари ресурсов, относящиеся к конкретной теме

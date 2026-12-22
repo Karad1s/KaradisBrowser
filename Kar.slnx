@@ -6,4 +6,5 @@
   <Project Path="Kar/Kar.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
+  <Project Path="Kar.Tests/Kar.Tests.csproj" />
 </Solution>

@@ -267,6 +267,10 @@
                                                 <Setter Property="BorderBrush" Value="#14FFFFFF"/>
                                                 <Setter Property="BorderThickness" Value="1,1,1,0"/>
                                             </DataTrigger>
+
+                                                    <DataTrigger Binding="{Binding LifecycleState}" Value="{x:Static local:TabLifecycleState.Sleeping}">
+                                                        <Setter Property="Opacity" Value="0.45"/>
+                                                    </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </Border.Style>
@@ -287,25 +291,17 @@
                                                 <!-- URL -->
                                                 <TextBlock Text="{Binding Url, Converter={StaticResource UrlDisplayConverter}}" Foreground="#64748B" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,0,0,10"/>
 
-                                                <!-- Separator -->
-                                                <Border Height="1" Background="#14FFFFFF" Margin="0,0,0,10"/>
+                                                <TextBlock Text="{Binding LifecycleStateName}" Foreground="#94A3B8" FontSize="11" Margin="0,0,0,8"/>
+                                                <Border Height="1" Background="#14FFFFFF" Margin="0,0,0,8"/>
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
+                                                    <TextBlock Text="JS heap вкладки: " Foreground="#94A3B8" FontSize="11"/>
+                                                    <TextBlock Text="{Binding JavascriptHeapUsage}" Foreground="#3B82F6" FontSize="11"/>
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="Память CEF (общая): " Foreground="#94A3B8" FontSize="11"/>
+                                                    <TextBlock Text="{Binding SharedCefWorkingSetUsage}" Foreground="#3B82F6" FontSize="11"/>
+                                                </StackPanel>
 
-                                                <!-- Memory Usage info -->
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                        <ColumnDefinition Width="*"/>
-                                                    </Grid.ColumnDefinitions>
-
-                                                    <!-- RAM/Chip Path Icon -->
-                                                    <Path Grid.Column="0" Data="M2 3h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm3 2v2h4V5H5zm0 4v2h4V9H5zm0 4v2h4v-2H5z" 
-                                                          Fill="#3B82F6" Width="14" Height="14" Margin="0,0,8,0" Stretch="Uniform" VerticalAlignment="Center"/>
-
-                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                                        <TextBlock Text="Использование памяти: " Foreground="#94A3B8" FontSize="12"/>
-                                                        <TextBlock Text="{Binding MemoryUsage}" Foreground="#3B82F6" FontSize="12" FontWeight="SemiBold"/>
-                                                    </StackPanel>
-                                                </Grid>
                                             </StackPanel>
                                         </Border>
                                     </ToolTip>

@@ -286,23 +286,9 @@ namespace Kar
         /// <returns>Готовый URL-адрес для навигации браузера.</returns>
         public string FormatSearchQuery(string userInput, string engineName)
         {
-            if (string.IsNullOrWhiteSpace(userInput)) return string.Empty;
-
-            // Если ввод содержит точку и не содержит пробелов, считаем его адресом сайта
-            if (userInput.Contains(".") && !userInput.Contains(" "))
-            {
-                return userInput.StartsWith("http") ? userInput : $"https://{userInput}";
-            }
-
-            // Иначе форматируем как поисковый запрос к выбранной системе
             var system = LocalSearchSystems.FirstOrDefault(s => s.Name.Equals(engineName, StringComparison.OrdinalIgnoreCase));
-            if (system != null)
-            {
-                return system.Url + Uri.EscapeDataString(userInput);
-            }
-
-            // Дефолтный поиск в Google
-            return $"https://www.google.com/search?q={Uri.EscapeDataString(userInput)}";
+            string searchUrl = system?.Url ?? "https://www.google.com/search?q=";
+            return BrowserAddressResolver.Resolve(userInput, searchUrl);
         }
 
         /// <summary>

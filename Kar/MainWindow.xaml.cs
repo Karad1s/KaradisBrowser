@@ -34,6 +34,18 @@ namespace Kar
         private Rect _normalWindowBounds;
 
         private readonly Dictionary<TabViewModel, ChromiumWebBrowser> _browserCache = new Dictionary<TabViewModel, ChromiumWebBrowser>();
+        private readonly Dictionary<TabViewModel, Homepage.HomeBridgeCStoJS> _homeBridgeCache = new Dictionary<TabViewModel, Homepage.HomeBridgeCStoJS>();
+        private readonly Dictionary<TabViewModel, long> _tabIdleStartedAt = new Dictionary<TabViewModel, long>();
+        private readonly DispatcherTimer _tabLifecycleTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(15)
+        };
+        private readonly DispatcherTimer _memoryMonitorTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(10)
+        };
+        private TabViewModel? _lastSelectedTab;
+        private bool _memoryRefreshInProgress;
 
         private bool _devToolsVisible = false;
 
@@ -74,10 +86,14 @@ namespace Kar
                 {
                     foreach (TabViewModel oldTab in e.OldItems)
                     {
+                        _tabIdleStartedAt.Remove(oldTab);
                         DoDelCache(oldTab);
                     }
                 }
             };
+
+            _tabLifecycleTimer.Tick += TabLifecycleTimer_Tick;
+            _memoryMonitorTimer.Tick += MemoryMonitorTimer_Tick;
 
             // Ограничиваем максимальные размеры окна текущими границами экрана
             this.SourceInitialized += (s, e) =>
@@ -86,9 +102,6 @@ namespace Kar
                 this.MaxHeight = screen.Height;
                 this.MaxWidth = screen.Width;
             };
-
-            var networkSM = new Homepage.NetworkSpeedMonitor();
-            networkSM.Start();
 
             ApplyShortcuts();
 
@@ -123,6 +136,9 @@ namespace Kar
 
         private void MainWindow_Loaded(object sender, RoutedEventArgs e)
         {
+            InitializeTabLifecycleStates();
+            _tabLifecycleTimer.Start();
+            _memoryMonitorTimer.Start();
             UpdBrowserUI();
         }
 
@@ -135,16 +151,28 @@ namespace Kar
         }
 
         /// <summary>
-        /// Вызывается при закрытии окна. Сохраняет текущую сессию вкладок и отключает CEF.
+        /// Вызывается при закрытии окна. Сохраняет сессию и освобождает браузеры вкладок.
         /// </summary>
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
+            base.OnClosing(e);
+            if (e.Cancel)
+            {
+                return;
+            }
+
             if (ViewModel != null)
             {
                 ViewModel.SaveCurrentSession();
             }
-            Cef.Shutdown();
-            base.OnClosed(e);
+
+            _tabLifecycleTimer.Stop();
+            _memoryMonitorTimer.Stop();
+
+            foreach (var tab in _browserCache.Keys.ToArray())
+            {
+                DoDelCache(tab);
+            }
         }
 
         /// <summary>
@@ -328,30 +356,6 @@ namespace Kar
         }
 
         /// <summary>
-        /// Внутренний метод перехода по адресу или выполнения поискового запроса.
-        /// </summary>
-        private void NegativeToUrl(string query)
-        {
-            if (string.IsNullOrWhiteSpace(query)) return;
-
-            if (IsSearchQuery(query))
-            {
-                if (ViewModel.SelectedTab != null)
-                {
-                    string currentSearchEngine = ViewModel.SelectedTab.CurrentSearchEngine ?? ViewModel.GlobalSearchEngine;
-                    ViewModel.SelectedTab.Url = ViewModel.FormatSearchQuery(query, currentSearchEngine);
-                }
-            }
-            else
-            {
-                if (ViewModel.SelectedTab != null)
-                {
-                    ViewModel.SelectedTab.Url = query.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? query : "http://" + query;
-                }
-            }
-        }
-
-        /// <summary>
         /// Вызывается при нажатии клавиш в адресной строке. По Enter инициирует переход.
         /// </summary>
         private void UrlTextBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
@@ -363,14 +367,13 @@ namespace Kar
                 SuggestionPopup.IsOpen = false;
 
                 string userInput = UrlTextBox.Text;
-                string currentTabEngine = ViewModel.SelectedTab?.CurrentSearchEngine ?? "Google";
-                Debug.WriteLine($"Для вкладки выбран: '{currentTabEngine}'\nГлобально: '{ViewModel.GlobalSearchEngine}'");
+                var selectedTab = ViewModel.SelectedTab;
+                if (selectedTab != null)
+                {
+                    Debug.WriteLine($"Для вкладки выбран: '{selectedTab.CurrentSearchEngine}'\nГлобально: '{ViewModel.GlobalSearchEngine}'");
+                    selectedTab.Url = ViewModel.FormatSearchQuery(userInput, selectedTab.CurrentSearchEngine);
+                }
 
-                string currentSearchEngine = ViewModel.SelectedTab?.CurrentSearchEngine ?? "Google";
-                string finalUrl = ViewModel.FormatSearchQuery(userInput, currentSearchEngine);
-
-                if (ViewModel.SelectedTab != null) ViewModel.SelectedTab.Url = finalUrl;
-                NegativeToUrl(userInput);
                 Keyboard.ClearFocus();
             }
         }
@@ -384,10 +387,165 @@ namespace Kar
             {
                 if (e.PropertyName == nameof(ViewModel.SelectedTab))
                 {
+                    UpdateSelectedTabLifecycle();
                     UpdBrowserUI();
                     //UpdDevTools();
                 }
             };
+        }
+
+        private void InitializeTabLifecycleStates()
+        {
+            var selectedTab = ViewModel.SelectedTab;
+            _lastSelectedTab = selectedTab;
+            long now = Stopwatch.GetTimestamp();
+
+            foreach (var tab in ViewModel.Tabs)
+            {
+                if (tab == selectedTab)
+                {
+                    tab.LifecycleState = TabLifecycleState.Active;
+                    continue;
+                }
+
+                tab.LifecycleState = TabLifecycleState.Inactive;
+                _tabIdleStartedAt[tab] = now;
+            }
+        }
+
+        private void UpdateSelectedTabLifecycle()
+        {
+            var selectedTab = ViewModel.SelectedTab;
+            if (selectedTab == _lastSelectedTab)
+            {
+                return;
+            }
+
+            if (_lastSelectedTab != null && ViewModel.Tabs.Contains(_lastSelectedTab))
+            {
+                _lastSelectedTab.LifecycleState = TabLifecycleState.Inactive;
+                _tabIdleStartedAt[_lastSelectedTab] = Stopwatch.GetTimestamp();
+                UpdateBrowserVisibility(_lastSelectedTab);
+            }
+
+            if (selectedTab != null)
+            {
+                _tabIdleStartedAt.Remove(selectedTab);
+                selectedTab.LifecycleState = TabLifecycleState.Active;
+                UpdateBrowserVisibility(selectedTab);
+            }
+
+            _lastSelectedTab = selectedTab;
+        }
+
+        private void TabLifecycleTimer_Tick(object? sender, EventArgs e)
+        {
+            long now = Stopwatch.GetTimestamp();
+
+            foreach (var tab in ViewModel.Tabs.ToArray())
+            {
+                if (tab == ViewModel.SelectedTab)
+                {
+                    tab.LifecycleState = TabLifecycleState.Active;
+                    _tabIdleStartedAt.Remove(tab);
+                    continue;
+                }
+
+                if (!_tabIdleStartedAt.TryGetValue(tab, out long idleStartedAt))
+                {
+                    idleStartedAt = now;
+                    _tabIdleStartedAt[tab] = idleStartedAt;
+                }
+
+                var elapsedIdle = Stopwatch.GetElapsedTime(idleStartedAt, now);
+                var nextState = TabLifecyclePolicy.GetState(false, elapsedIdle);
+                if (tab.LifecycleState == nextState)
+                {
+                    continue;
+                }
+
+                tab.LifecycleState = nextState;
+                if (nextState == TabLifecycleState.Sleeping)
+                {
+                    tab.JavascriptHeapBytes = null;
+                    DoDelCache(tab);
+                }
+                else
+                {
+                    UpdateBrowserVisibility(tab);
+                }
+            }
+        }
+
+        private void UpdateBrowserVisibility(TabViewModel tab)
+        {
+            if (_browserCache.TryGetValue(tab, out var browser) && browser.IsBrowserInitialized)
+            {
+                bool hidden = tab.LifecycleState == TabLifecycleState.Background;
+                browser.GetBrowser().GetHost().WasHidden(hidden);
+            }
+        }
+
+        private async void MemoryMonitorTimer_Tick(object? sender, EventArgs e)
+        {
+            if (_memoryRefreshInProgress)
+            {
+                return;
+            }
+
+            _memoryRefreshInProgress = true;
+            try
+            {
+                foreach (var entry in _browserCache.ToArray())
+                {
+                    if (!entry.Value.IsBrowserInitialized)
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        var heapBytes = await TabMemoryMetrics.GetJavascriptHeapBytesAsync(entry.Value);
+                        if (_browserCache.TryGetValue(entry.Key, out var currentBrowser) &&
+                            currentBrowser == entry.Value)
+                        {
+                            entry.Key.JavascriptHeapBytes = heapBytes;
+                        }
+                    }
+                    catch (ObjectDisposedException ex)
+                    {
+                        Debug.WriteLine($"[Memory] Вкладка закрылась во время замера: {ex.Message}");
+                    }
+                    catch (TaskCanceledException ex)
+                    {
+                        Debug.WriteLine($"[Memory] Истекло время замера вкладки: {ex.Message}");
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        Debug.WriteLine($"[Memory] Замер вкладки завершился ошибкой: {ex.Message}");
+                    }
+                }
+
+                long? sharedCefBytes;
+                try
+                {
+                    sharedCefBytes = TabMemoryMetrics.GetSharedCefWorkingSetBytes();
+                }
+                catch (System.ComponentModel.Win32Exception ex)
+                {
+                    Debug.WriteLine($"[Memory] Не удалось получить память процессов CEF: {ex.Message}");
+                    sharedCefBytes = null;
+                }
+
+                foreach (var tab in ViewModel.Tabs)
+                {
+                    tab.SharedCefWorkingSetBytes = sharedCefBytes;
+                }
+            }
+            finally
+            {
+                _memoryRefreshInProgress = false;
+            }
         }
 
         /// <summary>
@@ -426,6 +584,7 @@ namespace Kar
                     BrowserViewHost.Children.Add(cachedBrowser);
                 }
 
+                UpdateBrowserVisibility(selectedTab);
                 return;
             }
 
@@ -462,7 +621,9 @@ namespace Kar
             newBrowser.JavascriptObjectRepository.Register("SettingsHandler", new SettingBridge(), options: BindingOptions.DefaultBinder);
             newBrowser.JavascriptObjectRepository.Register("csharpSettingsBridge", ViewModel.AppSettingsBridge, options: BindingOptions.DefaultBinder);
             newBrowser.JavascriptObjectRepository.Register("HistoryBridgeCStoJS", new HistoryPage.HistoryBridge(), options: BindingOptions.DefaultBinder);
-            newBrowser.JavascriptObjectRepository.Register("HomeBridgeCStoJS", new Homepage.HomeBridgeCStoJS(newBrowser), options: BindingOptions.DefaultBinder);
+            var homeBridge = new Homepage.HomeBridgeCStoJS(newBrowser);
+            _homeBridgeCache[selectedTab] = homeBridge;
+            newBrowser.JavascriptObjectRepository.Register("HomeBridgeCStoJS", homeBridge, options: BindingOptions.DefaultBinder);
 
             // Title
 
@@ -517,6 +678,18 @@ namespace Kar
             {
                 Debug.WriteLine(
                     $"[CEF] IsBrowserInitialized = {newBrowser.IsBrowserInitialized}, {sw.ElapsedMilliseconds} ms");
+
+                if (newBrowser.IsBrowserInitialized)
+                {
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (_browserCache.TryGetValue(selectedTab, out var currentBrowser) &&
+                            currentBrowser == newBrowser)
+                        {
+                            UpdateBrowserVisibility(selectedTab);
+                        }
+                    }));
+                }
             };
             newBrowser.FrameLoadStart += (s, e) =>
             {
@@ -585,18 +758,6 @@ namespace Kar
         }
 
         /// <summary>
-        /// Определяет, является ли ввод поисковым запросом (содержит пробелы или не содержит точек).
-        /// </summary>
-        private bool IsSearchQuery(string input)
-        {
-            if (input.Contains(" ")) return true;
-
-            if (input.StartsWith("Localhost", StringComparison.OrdinalIgnoreCase) || input.StartsWith("127.0.0.1")) return false;
-
-            return !input.Contains(".");
-        }
-
-        /// <summary>
         /// Удаляет вкладку из кэша браузеров и корректно освобождает связанные ресурсы.
         /// </summary>
         private void DoDelCache(TabViewModel tab)
@@ -608,6 +769,10 @@ namespace Kar
             if (!_browserCache.ContainsKey(tab)) return;
 
             var browser = _browserCache[tab];
+            if (_homeBridgeCache.Remove(tab, out var homeBridge))
+            {
+                homeBridge.Dispose();
+            }
 
             if(_devToolsTab == tab)
             {

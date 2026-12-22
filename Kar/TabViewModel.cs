@@ -19,6 +19,9 @@ namespace Kar
         private IBrowserOperations? _browserOperations;
         private string _currentSearchEngine = "Google";
         private readonly IDispatcherService _dispatcherService;
+        private TabLifecycleState _lifecycleState = TabLifecycleState.Active;
+        private long? _javascriptHeapBytes;
+        private long? _sharedCefWorkingSetBytes;
 
         /// <summary>
         /// Флаг режима инкогнито (приватного просмотра).
@@ -53,49 +56,7 @@ namespace Kar
             set 
             { 
                 _url = value; 
-                OnPropertyChanged(); 
-                OnPropertyChanged(nameof(MemoryUsage)); 
-            }
-        }
-
-        /// <summary>
-        /// Эмулирует расчет использования оперативной памяти вкладкой на основе ее URL-адреса.
-        /// </summary>
-        public string MemoryUsage
-        {
-            get
-            {
-                if (string.IsNullOrEmpty(Url))
-                {
-                    return "24 МБ";
-                }
-                
-                string url = Url.ToLower();
-                if (url.Contains("home.html") || url.StartsWith("about:") || url.StartsWith("chrome:"))
-                {
-                    int hash = Math.Abs(url.GetHashCode()) % 15;
-                    return $"{30 + hash} МБ";
-                }
-                else if (url.Contains("history.html") || url.Contains("history"))
-                {
-                    int hash = Math.Abs(url.GetHashCode()) % 20;
-                    return $"{45 + hash} МБ";
-                }
-                else if (url.Contains("google.") || url.Contains("yandex.") || url.Contains("bing."))
-                {
-                    int hash = Math.Abs(url.GetHashCode()) % 40;
-                    return $"{95 + hash} МБ";
-                }
-                else if (url.Contains("youtube.com") || url.Contains("twitch.tv") || url.Contains("video"))
-                {
-                    int hash = Math.Abs(url.GetHashCode()) % 150;
-                    return $"{320 + hash} МБ";
-                }
-                else
-                {
-                    int hash = Math.Abs(url.GetHashCode()) % 180;
-                    return $"{120 + hash} МБ";
-                }
+                OnPropertyChanged();
             }
         }
 
@@ -146,6 +107,67 @@ namespace Kar
             }
         }
 
+        public TabLifecycleState LifecycleState
+        {
+            get => _lifecycleState;
+            set
+            {
+                if (_lifecycleState == value)
+                {
+                    return;
+                }
+
+                _lifecycleState = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(LifecycleStateName));
+            }
+        }
+
+        public string LifecycleStateName => LifecycleState switch
+        {
+            TabLifecycleState.Active => "Активная",
+            TabLifecycleState.Inactive => "Неактивная",
+            TabLifecycleState.Background => "Фоновая",
+            TabLifecycleState.Sleeping => "Спящая",
+            _ => throw new ArgumentOutOfRangeException()
+        };
+
+        public long? JavascriptHeapBytes
+        {
+            get => _javascriptHeapBytes;
+            set
+            {
+                if (_javascriptHeapBytes == value)
+                {
+                    return;
+                }
+
+                _javascriptHeapBytes = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(JavascriptHeapUsage));
+            }
+        }
+
+        public string JavascriptHeapUsage => TabMemoryMetrics.FormatBytes(JavascriptHeapBytes);
+
+        public long? SharedCefWorkingSetBytes
+        {
+            get => _sharedCefWorkingSetBytes;
+            set
+            {
+                if (_sharedCefWorkingSetBytes == value)
+                {
+                    return;
+                }
+
+                _sharedCefWorkingSetBytes = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(SharedCefWorkingSetUsage));
+            }
+        }
+
+        public string SharedCefWorkingSetUsage => TabMemoryMetrics.FormatBytes(SharedCefWorkingSetBytes);
+
         /// <summary>
         /// Команда для перехода назад по истории вкладки.
         /// </summary>
@@ -179,14 +201,20 @@ namespace Kar
                 if (BrowserOperations?.CanGoBack == true)
                 {
                     BrowserOperations.GoBack();
+                    return;
                 }
+
+                MoveInNavigationHistory(-1);
             });
             ForwardCommand = new RelayCommand(obj =>
             {
                 if (BrowserOperations?.CanGoForward == true)
                 {
                     BrowserOperations.GoForward();
+                    return;
                 }
+
+                MoveInNavigationHistory(1);
             });
             ReloadCommand = new RelayCommand(obj => BrowserOperations?.Reload());
             HomeCommand = new RelayCommand(obj =>
@@ -206,19 +234,53 @@ namespace Kar
         /// </summary>
         private void OnBrowserAddressChanged(object? sender, string newUrl)
         {
-            _dispatcherService.Invoke(() =>
+            _dispatcherService.Invoke(() => RecordNavigation(newUrl));
+        }
+
+        internal void RecordNavigation(string newUrl)
+        {
+            if (CurrentHistoryIndex >= 0 && CurrentHistoryIndex < NavigationHistory.Count)
             {
-                if(CurrentHistoryIndex == -1 || NavigationHistory[CurrentHistoryIndex] != newUrl)
+                if (NavigationHistory[CurrentHistoryIndex] == newUrl)
                 {
-                    // Если пользователь перешел по новой ссылке после перехода назад, удаляем более позднюю историю
-                    if(CurrentHistoryIndex < NavigationHistory.Count - 1)
-                    {
-                        NavigationHistory.RemoveRange(CurrentHistoryIndex + 1, NavigationHistory.Count - CurrentHistoryIndex - 1);
-                    }
-                    NavigationHistory.Add(newUrl);
-                    CurrentHistoryIndex++;
+                    return;
                 }
-            });
+
+                if (CurrentHistoryIndex > 0 && NavigationHistory[CurrentHistoryIndex - 1] == newUrl)
+                {
+                    CurrentHistoryIndex--;
+                    return;
+                }
+
+                if (CurrentHistoryIndex + 1 < NavigationHistory.Count &&
+                    NavigationHistory[CurrentHistoryIndex + 1] == newUrl)
+                {
+                    CurrentHistoryIndex++;
+                    return;
+                }
+            }
+
+            if (CurrentHistoryIndex >= 0 && CurrentHistoryIndex < NavigationHistory.Count - 1)
+            {
+                NavigationHistory.RemoveRange(
+                    CurrentHistoryIndex + 1,
+                    NavigationHistory.Count - CurrentHistoryIndex - 1);
+            }
+
+            NavigationHistory.Add(newUrl);
+            CurrentHistoryIndex = NavigationHistory.Count - 1;
+        }
+
+        private void MoveInNavigationHistory(int offset)
+        {
+            int targetIndex = CurrentHistoryIndex + offset;
+            if (targetIndex < 0 || targetIndex >= NavigationHistory.Count)
+            {
+                return;
+            }
+
+            CurrentHistoryIndex = targetIndex;
+            Url = NavigationHistory[targetIndex];
         }
 
         /// <summary>

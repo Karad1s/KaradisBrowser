@@ -1,45 +1,105 @@
 ﻿using System;
-using System.Linq;
 using System.Net.NetworkInformation;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace Kar.Homepage
 {
-    public class NetworkSpeedMonitor
+    public class NetworkSpeedMonitor : IDisposable
     {
+        private readonly object _sync = new object();
+        private readonly TimeSpan _pollingInterval;
+        private readonly Func<(long download, long upload)> _getNetworkBytes;
         private CancellationTokenSource? _cancellationTokenSource;
+        private Task? _monitorTask;
+
         public event Action<double, double>? SpeedUpd;
 
-        public NetworkSpeedMonitor()
+        public NetworkSpeedMonitor() : this(TimeSpan.FromSeconds(1), GetNetworkBytes)
         {
-            SpeedUpd += (download, upload) =>
+        }
+
+        internal NetworkSpeedMonitor(
+            TimeSpan pollingInterval,
+            Func<(long download, long upload)> getNetworkBytes)
+        {
+            if (pollingInterval <= TimeSpan.Zero)
             {
-                //System.Diagnostics.Debug.WriteLine(
-                //    $"DL:{download / 1024 / 1024:F2} MB/s |\n UP:{upload / 1024 / 1024:F2} MB/s");
-            };
+                throw new ArgumentOutOfRangeException(nameof(pollingInterval));
+            }
+
+            _pollingInterval = pollingInterval;
+            _getNetworkBytes = getNetworkBytes ?? throw new ArgumentNullException(nameof(getNetworkBytes));
         }
 
         public void Start()
         {
-            if (_cancellationTokenSource != null) return;
+            lock (_sync)
+            {
+                if (_cancellationTokenSource != null)
+                {
+                    return;
+                }
 
-            _cancellationTokenSource = new CancellationTokenSource();
-            Task.Run(() => MonitorAsync(_cancellationTokenSource.Token));
+                var cancellationTokenSource = new CancellationTokenSource();
+                _cancellationTokenSource = cancellationTokenSource;
+                _monitorTask = Task.Run(() => MonitorAsync(cancellationTokenSource.Token));
+            }
         }
+
         public void Stop()
         {
-            _cancellationTokenSource?.Cancel();
-            _cancellationTokenSource = null;
+            StopAsync().GetAwaiter().GetResult();
         }
+
+        public async Task StopAsync()
+        {
+            CancellationTokenSource? cancellationTokenSource;
+            Task? monitorTask;
+
+            lock (_sync)
+            {
+                cancellationTokenSource = _cancellationTokenSource;
+                monitorTask = _monitorTask;
+                _cancellationTokenSource = null;
+                _monitorTask = null;
+
+                if (cancellationTokenSource == null)
+                {
+                    return;
+                }
+
+                cancellationTokenSource.Cancel();
+            }
+
+            try
+            {
+                if (monitorTask != null)
+                {
+                    await monitorTask.ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                cancellationTokenSource.Dispose();
+            }
+        }
+
         private async Task MonitorAsync(CancellationToken cancellationToken)
         {
-            var previous = GetNetworkBytes();
+            var previous = _getNetworkBytes();
             while (!cancellationToken.IsCancellationRequested)
             {
-                await Task.Delay(1000, cancellationToken);
+                try
+                {
+                    await Task.Delay(_pollingInterval, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
 
-                var current = GetNetworkBytes();
+                var current = _getNetworkBytes();
 
                 double downloadSpeed = current.download - previous.download;
                 double uploadSpeed = current.upload - previous.upload;
@@ -49,7 +109,8 @@ namespace Kar.Homepage
                 SpeedUpd?.Invoke(downloadSpeed, uploadSpeed);
             }
         }
-        private (long download, long upload) GetNetworkBytes()
+
+        private static (long download, long upload) GetNetworkBytes()
         {
             long download = 0;
             long upload = 0;
@@ -66,6 +127,11 @@ namespace Kar.Homepage
                 upload += stats.BytesSent;
             }
             return (download, upload);
+        }
+
+        public void Dispose()
+        {
+            Stop();
         }
     }
 }
