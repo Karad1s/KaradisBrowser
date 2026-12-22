@@ -5,7 +5,7 @@ namespace Kar
 {
     public static class BrowserConfig
     {
-        // Директории и системные пути
+        // Системные пути и директории
         public static readonly string SettingsDirName = "Settings";
         public static readonly string SettingsFileName = "Settings.json";
         public static readonly string SessionFileName = "session.yaml";
@@ -24,15 +24,15 @@ namespace Kar
         public static string HomepageDir => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Homepage");
         public static string HomepageHtmlPath => Path.Combine(HomepageDir, "home.html");
 
-        // Внешние конечные точки
+        // Внешние эндпоинты
         public static readonly string ChromeExtensionsUrl = "https://chromewebstore.google.com/category/extensions";
         public static readonly string GoogleSuggestionsApiUrl = "http://suggestqueries.google.com/complete/search?client=firefox&q=";
 
-        // Кастомный протокол или резервные ключи
+        // Кастомные протоколы или резервные ключи
         public static readonly string AboutHome = "about:home";
         public static readonly string FallbackHomeRelative = "Kar/Homepage/home.html";
 
-        // Домены аутентификации провайдеров
+        // Авторизационные домены
         public static readonly string[] AuthDomains = new[]
         {
             "accounts.google.com",
@@ -46,7 +46,7 @@ namespace Kar
             "ok.ru/dk"
         };
 
-        // Стандартные ключевые слова аутентификации в пути
+        // Ключевые слова для авторизации
         public static readonly string[] AuthKeywords = new[]
         {
             "login",

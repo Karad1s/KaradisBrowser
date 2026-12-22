@@ -74,7 +74,14 @@ namespace Kar.Handlers
         /// Вызывается при запросе на закрытие браузера.
         /// </summary>
         /// <returns>Возвращает false, чтобы разрешить стандартное закрытие.</returns>
-        public bool DoClose(IWebBrowser chromiumWebBrowser, IBrowser browser) => false;
+        public bool DoClose(IWebBrowser chromiumWebBrowser, IBrowser browser)
+        {
+            if (browser.IsPopup)
+            {
+                return false;
+            }
+            return false;
+        }
 
         /// <summary>
         /// Вызывается перед тем, как окно браузера будет уничтожено (не используется).

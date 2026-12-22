@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Runtime.InteropServices;
+using System.Windows;
 using System.Windows.Interop;
 
 namespace Kar
@@ -12,12 +13,23 @@ namespace Kar
         private const int WS_CLIPCHILDREN = 0x02000000;
         private const int WS_CLIPSIBLINGS = 0x04000000;
 
+        private const int SWP_NOZORDER = 0x0004;
+        private const uint SWP_NOACTIVATE = 0x0010;
+        private const uint SWP_SHOWWINDOW = 0x0040;
+
         private IntPtr _handle = IntPtr.Zero;
 
         public IntPtr HostHandle => _handle;
 
         protected override HandleRef BuildWindowCore(HandleRef hwndParent)
         {
+            if(hwndParent.Handle == IntPtr.Zero)
+            {
+                throw new InvalidOperationException(
+                    "DevToolsHost: HWND равен нулю");
+            }
+            IntPtr moduleHandle = GetModuleHandle(null);
+
             _handle = CreateWindowEx(
         0,
         "STATIC",
@@ -34,6 +46,15 @@ namespace Kar
         IntPtr.Zero,
         IntPtr.Zero,
         IntPtr.Zero);
+
+            if(_handle == IntPtr.Zero)
+            {
+                int error = Marshal.GetLastWin32Error();
+
+                throw new InvalidOperationException(
+                    $"DEvToolsHost:CreateWindowEx завершился ошибкой. Win32 error:{error}");
+            }
+
             return new HandleRef(this, _handle);
         }
 
@@ -46,6 +67,28 @@ namespace Kar
             _handle = IntPtr.Zero;
         }
 
+        protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
+        {
+            base.OnRenderSizeChanged(sizeInfo);
+            ResizeDevTools();
+        }
+        public void ResizeDevTools()
+        {
+            if (_handle == IntPtr.Zero) return;
+            int width = Math.Max(1, (int)ActualWidth);
+            int height = Math.Max(1, (int)ActualHeight);
+
+            EnumChildWindows(_handle, (hwnd, lParam) =>
+            {
+                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, width, height,
+                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                return true;
+            },IntPtr.Zero);
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr GetModuleHandle(string? lpModuleName);
+
         [DllImport("user32.dll", SetLastError = true)]
         private static extern IntPtr CreateWindowEx(
             int exStyle, string className, string windowName,
@@ -57,6 +100,16 @@ namespace Kar
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool DestroyWindow(IntPtr hwnd);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool EnumChildWindows(IntPtr parentHandle, EnumProc calback, IntPtr lParam);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetWindowPos(
+            IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+        private delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
 
     }
 }

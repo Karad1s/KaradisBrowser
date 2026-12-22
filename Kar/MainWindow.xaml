@@ -604,14 +604,28 @@
             </StackPanel>
         </Grid>
         <Grid x:Name="BrowserHost" Grid.Row="2" Background="#010101" Grid.ColumnSpan="4">
+
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="BrowserColumn" Width="*"/>
+                <ColumnDefinition x:Name="DevToolsSplitterColumn" Width="0"/>
+                <ColumnDefinition x:Name="DevToolsColumn" Width="0"/>
+            </Grid.ColumnDefinitions>
+            
             <Grid.RowDefinitions>
-                <RowDefinition x:Name="BrowserView" Height="*"/>
-                <RowDefinition x:Name="DevTools" Height="0"/>
+                <RowDefinition x:Name="BrowserRow" Height="*"/>
+                <RowDefinition x:Name="DevToolsSplitterRow" Height="0"/>
+                <RowDefinition x:Name="DevToolsRow" Height="0"/>
             </Grid.RowDefinitions>
 
-            <Grid x:Name="BrowserViewHost" Grid.Row="0"/>
-            <Grid x:Name="DevToolsCont" Grid.Row="1" Background="#1e1e1e">
-                <local:DevToolsHost x:Name="DevToolsHost"/>
+            <Grid x:Name="BrowserViewHost" Grid.Row="0" Grid.RowSpan="2" Grid.Column="0" Grid.ColumnSpan="2" />
+
+            <GridSplitter x:Name="DevToolsSplitter" Grid.Row="1" Grid.Column="0"
+                          VerticalAlignment="Stretch" HorizontalAlignment="Stretch"
+                          Background="#333333" ShowsPreview="False"
+                          DragCompleted="DevToolsSplitter_DragCompleted"/>
+
+            <Grid x:Name="DevToolsCont" Grid.Row="2" Grid.Column="0" Background="#1e1e1e">
+               <local:DevToolsHost x:Name="DevToolsHost"/>
             </Grid>
 
         </Grid>

@@ -36,6 +36,14 @@ namespace Kar
         private readonly Dictionary<TabViewModel, ChromiumWebBrowser> _browserCache = new Dictionary<TabViewModel, ChromiumWebBrowser>();
 
         private bool _devToolsVisible = false;
+
+        private enum DevToolsDock
+        {
+            Bottom, Left, Right, Top
+        }
+        private DevToolsDock _devToolsDock = DevToolsDock.Bottom;
+        private double _devToolsSize =0;
+
         private TabViewModel? _devToolsTab;
 
         public MainViewModel ViewModel { get; set; }
@@ -402,7 +410,7 @@ namespace Kar
                         oldbrowser.GetBrowser().CloseDevTools();
                     }
                 }
-                DevTools.Height = new GridLength(0);
+                CloseDevTools();
 
                 _devToolsVisible = false;
                 _devToolsTab = null;
@@ -425,7 +433,7 @@ namespace Kar
             if(!TryGetBrowserSize(out var browserSize))
             {
                 Dispatcher.BeginInvoke(
-                    System.Windows.Threading.DispatcherPriority.Loaded,
+                    DispatcherPriority.Loaded,
                     new Action(UpdBrowserUI));
                 return;
             }
@@ -529,7 +537,7 @@ namespace Kar
                     $"Loading={e.IsLoading}");
             };
             
-
+            
 
             var activeBrowser = _browserCache[selectedTab];
             Debug.WriteLine($"[CEF] Before Children.Add: {sw.ElapsedMilliseconds} ms");
@@ -548,7 +556,7 @@ namespace Kar
 
             var browser = (ChromiumWebBrowser)sender;
 
-            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render,
+            Dispatcher.BeginInvoke(DispatcherPriority.Render,
                 new Action(() =>
                 {
                     var tab = _browserCache
@@ -608,7 +616,7 @@ namespace Kar
                     browser.GetBrowser().CloseDevTools();
                 }
 
-                DevTools.Height = new GridLength(0);
+                CloseDevTools();
                 _devToolsVisible = false;
                 _devToolsTab = null;
             }
@@ -645,12 +653,12 @@ namespace Kar
                     return;
                 }
 
-                // DevTools уже открыты для текущей вкладки -> закрываем
+                
                 if (_devToolsVisible && _devToolsTab == selectedTab)
                 {
                     browser.GetBrowser().CloseDevTools();
 
-                    DevTools.Height = new GridLength(0);
+                    CloseDevTools();
 
                     _devToolsVisible = false;
                     _devToolsTab = null;
@@ -660,7 +668,7 @@ namespace Kar
                     return;
                 }
 
-                // Закрываем DevTools предыдущей вкладки
+                
                 if (_devToolsVisible && _devToolsTab != null)
                 {
                     if (_browserCache.TryGetValue(_devToolsTab, out var oldBrowser))
@@ -674,15 +682,20 @@ namespace Kar
                     _devToolsVisible = false;
                     _devToolsTab = null;
                 }
+                if (_devToolsSize <= 0)
+                {
+                    _devToolsSize = GetDevToolsSize();
+                }
 
-                double devToolsHeight = Math.Max(
-                    250,
-                    BrowserHost.ActualHeight * 0.40
-                );
+                if(browser.IsBrowserInitialized && browser.GetBrowser() != null)
+                {
+                    browser.GetBrowser().CloseDevTools();
+                }
 
-                DevTools.Height = new GridLength(devToolsHeight);
+                SetDevToolsDock(_devToolsDock);
 
-                // Принудительно пересчитываем WPF layout
+                
+                BrowserHost.UpdateLayout();
                 DevToolsHost.UpdateLayout();
 
                 if (DevToolsHost.HostHandle == IntPtr.Zero)
@@ -693,6 +706,8 @@ namespace Kar
                         DispatcherPriority.Loaded,
                         new Action(() =>
                         {
+                            if(ViewModel.SelectedTab == selectedTab&&_browserCache.TryGetValue(selectedTab,out var currentBrowser))
+
                             OpenDevTools(selectedTab, browser);
                         }));
 
@@ -740,7 +755,10 @@ namespace Kar
                 height
             );
 
-            browser.GetBrowser().ShowDevTools(windowInfo);
+            if (browser.IsBrowserInitialized && browser.GetBrowser() != null)
+            {
+                browser.GetBrowser().ShowDevTools(windowInfo);
+            }
 
             _devToolsVisible = true;
             _devToolsTab = selectedTab;
@@ -748,72 +766,199 @@ namespace Kar
             Debug.WriteLine(
                 $"[DevTools] Открыт внутри окна: {width}x{height}"
             );
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+            {
+                DevToolsHost.UpdateLayout();
+                DevToolsHost.ResizeDevTools();
+            }));
         }
 
+        private void CloseDevTools()
+        {
+            
+
+            BrowserRow.Height = new GridLength(1, GridUnitType.Star);
+            DevToolsRow.Height = new GridLength(0);
+            DevToolsSplitterRow.Height = new GridLength(0);
+
+            BrowserColumn.Width = new GridLength(1, GridUnitType.Star);
+            DevToolsColumn.Width = new GridLength(0);
+            DevToolsSplitterColumn.Width = new GridLength(0);
+
+            Grid.SetRow(BrowserViewHost, 0);
+            Grid.SetColumn(BrowserViewHost, 0);
+
+            Grid.SetRow(DevToolsCont, 0);
+            Grid.SetColumn(DevToolsCont, 0);
+
+            Grid.SetRow(DevToolsSplitter, 0);
+            Grid.SetColumn(DevToolsSplitter, 0);
+
+            BrowserHost.UpdateLayout();
+            // Повторно подключить активный браузер после закрытия DevTools
+            var selectedTab = ViewModel?.SelectedTab;
+            if (selectedTab != null && _browserCache.TryGetValue(selectedTab, out var activeBrowser))
+            {
+                if (BrowserViewHost.Children.Count == 0 || BrowserViewHost.Children[0] != activeBrowser)
+                {
+                    BrowserViewHost.Children.Clear();
+                    BrowserViewHost.Children.Add(activeBrowser);
+                    activeBrowser.InvalidateVisual();
+                }
+            }
+            
+        }
+
+        private double GetDevToolsSize()
+        {
+            return _devToolsDock switch
+            {
+                DevToolsDock.Left or DevToolsDock.Right => Math.Max(300, BrowserHost.ActualWidth * 0.40),
+                DevToolsDock.Top or DevToolsDock.Bottom => Math.Max(250, BrowserHost.ActualHeight * 0.40),
+            
+            _=>400
+            };
+        }
+
+        private void SetDevToolsDock(DevToolsDock dock)
+        {
+            _devToolsDock = dock;
+
+            BrowserRow.Height = new GridLength(1, GridUnitType.Star);
+            BrowserColumn.Width = new GridLength(1, GridUnitType.Star);
+
+            DevToolsSplitterRow.Height = new GridLength(0);
+            DevToolsSplitterColumn.Width = new GridLength(0);
+
+            DevToolsRow.Height = new GridLength(0);
+            DevToolsColumn.Width = new GridLength(0);
+
+            Grid.SetRow(BrowserViewHost, 0);
+            Grid.SetColumn(BrowserViewHost, 0);
+
+            Grid.SetRow(DevToolsSplitter, 0);
+            Grid.SetColumn(DevToolsSplitter, 0);
+
+            Grid.SetRow(DevToolsCont, 0);
+            Grid.SetColumn(DevToolsCont, 0);
+
+            switch (dock)
+            {
+                case DevToolsDock.Bottom:
+
+                    BrowserRow.Height =
+                        new GridLength(1, GridUnitType.Star);
+
+                    DevToolsSplitterRow.Height =
+                        new GridLength(5);
+
+                    DevToolsRow.Height =
+                        new GridLength(_devToolsSize, GridUnitType.Pixel);
+
+                    Grid.SetRow(BrowserViewHost, 0);
+                    Grid.SetRow(DevToolsSplitter, 1);
+                    Grid.SetRow(DevToolsCont, 2);
+
+                    Grid.SetColumn(BrowserViewHost, 0);
+                    Grid.SetColumn(DevToolsSplitter, 0);
+                    Grid.SetColumn(DevToolsCont, 0);
+
+                    DevToolsSplitter.ResizeDirection =
+                        GridResizeDirection.Rows;
+                    DevToolsSplitter.HorizontalAlignment =
+                        System.Windows.HorizontalAlignment.Stretch;
+                    DevToolsSplitter.VerticalAlignment =
+                        VerticalAlignment.Stretch;
+
+                    break;
 
 
-        //private void UpdDevTools()
-        //{
-        //    if (!_devToolsVisible) return;
+                case DevToolsDock.Top:
 
-        //    var selectedTab = ViewModel.SelectedTab;
+                    DevToolsRow.Height =
+                        new GridLength(_devToolsSize, GridUnitType.Pixel);
 
-        //    if(selectedTab == null)
-        //    {
-        //        CloseDevTools();
-        //        return;
-        //    }
-        //    if (_devToolsCache.TryGetValue(selectedTab, out var devTools))
-        //    {
-        //        DevToolsHost.Children.Clear();
-        //        DevToolsHost.Children.Add(devTools);
-        //    }
-        //    else CloseDevTools();
-        //}
+                    DevToolsSplitterRow.Height =
+                        new GridLength(5);
 
-        //private void OpenDevTools(TabViewModel tab, ChromiumWebBrowser browser)
-        //{
-        //    if (_devToolsCache.TryGetValue(tab, out var existingDevTools))
-        //    {
-        //        DevToolsHost.Children.Clear();
-        //        DevToolsHost.Children.Add(existingDevTools);
+                    BrowserRow.Height =
+                        new GridLength(1, GridUnitType.Star);
 
-        //        BrowserView.Height = new GridLength(1, GridUnitType.Star);
-        //        DevTools.Height = new GridLength(350);
+                    Grid.SetRow(DevToolsCont, 0);
+                    Grid.SetRow(DevToolsSplitter, 1);
+                    Grid.SetRow(BrowserViewHost, 2);
 
-        //        _devToolsVisible = true;
-        //        return;
-        //    }
-        //    string devToolsUrl = browser.GetDevToolsUrl();
+                    Grid.SetColumn(DevToolsCont, 0);
+                    Grid.SetColumn(DevToolsSplitter, 0);
+                    Grid.SetColumn(BrowserViewHost, 0);
 
-        //    if (string.IsNullOrWhiteSpace(devToolsUrl)) return;
+                    DevToolsSplitter.ResizeDirection =
+                        GridResizeDirection.Rows;
+                    DevToolsSplitter.HorizontalAlignment =
+                        System.Windows.HorizontalAlignment.Stretch;
+                    DevToolsSplitter.VerticalAlignment =
+                        VerticalAlignment.Stretch;
+                    break;
 
-        //    var devToolsBrowser = new ChromiumWebBrowser
-        //    {
-        //        Address = devToolsUrl
-        //    };
+                case DevToolsDock.Left:
 
-        //    _devToolsCache[tab] = devToolsBrowser;
+                    DevToolsColumn.Width =
+                        new GridLength(_devToolsSize,GridUnitType.Pixel);
 
-        //    DevToolsHost.Children.Clear();
-        //    DevToolsHost.Children.Add(devToolsBrowser);
+                    DevToolsSplitterColumn.Width =
+                        new GridLength(5);
 
-        //    BrowserView.Height = new GridLength(1, GridUnitType.Star);
-        //    DevTools.Height = new GridLength(350);
+                    BrowserColumn.Width =
+                        new GridLength(1, GridUnitType.Star);
 
-        //    _devToolsVisible = true;
+                    Grid.SetColumn(DevToolsCont, 0);
+                    Grid.SetColumn(DevToolsSplitter, 1);
+                    Grid.SetColumn(BrowserViewHost, 2);
 
-        //    Debug.WriteLine($"[DevTools] Окно отладки открыто во вкладке {tab.Title}");
-        //}
+                    Grid.SetRow(DevToolsCont, 0);
+                    Grid.SetRow(DevToolsSplitter, 0);
+                    Grid.SetRow(BrowserViewHost, 0);
 
-        //private void CloseDevTools()
-        //{
-        //    DevToolsHost.Children.Clear();
-        //    BrowserView.Height = new GridLength(1, GridUnitType.Star);
-        //    DevTools.Height = new GridLength(0);
+                    DevToolsSplitter.ResizeDirection =
+                        GridResizeDirection.Columns;
+                    DevToolsSplitter.HorizontalAlignment =
+                        System.Windows.HorizontalAlignment.Stretch;
+                    DevToolsSplitter.VerticalAlignment =
+                        VerticalAlignment.Stretch;
 
-        //    _devToolsVisible = false;
-        //}
+                    break;
+
+                case DevToolsDock.Right:
+
+                    BrowserColumn.Width =
+                        new GridLength(1, GridUnitType.Star);
+
+                    DevToolsSplitterColumn.Width =
+                        new GridLength(5);
+
+                    DevToolsColumn.Width =
+                        new GridLength(_devToolsSize, GridUnitType.Pixel);
+
+                    Grid.SetColumn(BrowserViewHost, 0);
+                    Grid.SetColumn(DevToolsSplitter, 1);
+                    Grid.SetColumn(DevToolsCont, 2);
+
+                    Grid.SetRow(BrowserViewHost, 0);
+                    Grid.SetRow(DevToolsSplitter, 0);
+                    Grid.SetRow(DevToolsCont, 0);
+
+                    DevToolsSplitter.ResizeDirection =
+                        GridResizeDirection.Columns;
+                    DevToolsSplitter.HorizontalAlignment =
+                        System.Windows.HorizontalAlignment.Stretch;
+                    DevToolsSplitter.VerticalAlignment =
+                        VerticalAlignment.Stretch;
+                    break;
+            }
+            BrowserHost.UpdateLayout();
+            DevToolsHost.UpdateLayout();
+            DevToolsHost.ResizeDevTools();
+        }
 
         /// <summary>
         /// Загружает горячие клавиши из файла конфигурации shortcut.yaml 
@@ -885,16 +1030,16 @@ namespace Kar
                         }
                         else
                         {
-                            System.Diagnostics.Debug.WriteLine($"[YAML] Действие '{shortcut.Action}' не распознано в switch.");
+                            Debug.WriteLine($"[YAML] Действие '{shortcut.Action}' не распознано в switch.");
                         }
                     }
                 }
                 catch (Exception ex)
                 {
-                    System.Diagnostics.Debug.WriteLine($"Ошибка при применении горячей клавиши '{shortcut.Gesture}' для действия '{shortcut.Action}': {ex.Message}");
+                    Debug.WriteLine($"Ошибка при применении горячей клавиши '{shortcut.Gesture}' для действия '{shortcut.Action}': {ex.Message}");
                 }
             }
-            System.Diagnostics.Debug.WriteLine($"[WPF] Успешно привязано горячих клавиш к окну: {addedBindingsCount}");
+            Debug.WriteLine($"[WPF] Успешно привязано горячих клавиш к окну: {addedBindingsCount}");
         }
 
         /// <summary>
@@ -1176,6 +1321,41 @@ namespace Kar
         private void Border_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
 
+        }
+
+
+        private void DevToolsBottom_Click(object sender, RoutedEventArgs e)
+        {
+            SetDevToolsDock(DevToolsDock.Bottom);
+        }
+        private void DevToolsTop_Click(object sender, RoutedEventArgs e)
+        {
+            SetDevToolsDock(DevToolsDock.Top);
+        }
+        private void DevToolsLeft_Click(object sender, RoutedEventArgs e)
+        {
+            SetDevToolsDock(DevToolsDock.Left);
+        }
+        private void DevToolsRight_Click(object sender, RoutedEventArgs e)
+        {
+            SetDevToolsDock(DevToolsDock.Right);
+        }
+
+        private void DevToolsSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
+        {
+            if (!_devToolsVisible) return;
+            if (_devToolsDock == DevToolsDock.Bottom || _devToolsDock == DevToolsDock.Top)
+            {
+                _devToolsSize = DevToolsRow.ActualHeight;
+            }
+            else _devToolsSize = DevToolsColumn.ActualWidth;
+
+            _devToolsSize = Math.Max(200, _devToolsSize);
+
+            DevToolsHost.UpdateLayout();
+            DevToolsHost.ResizeDevTools();
+
+            Debug.WriteLine($"[DevTools] Новый размер окно разработчика: {_devToolsSize:0}px");
         }
     }
 }
