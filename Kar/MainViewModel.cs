@@ -144,13 +144,13 @@ namespace Kar
             _dispatcherService = dispatcherService ?? throw new ArgumentNullException(nameof(dispatcherService));
 
             // Создание директории настроек, если она отсутствует
-            string settingsDir = BrowserConfig.SettingsDir;
+            string settingsDir = BrowserConfig.UserSettingsDir;
             if (!Directory.Exists(settingsDir)) Directory.CreateDirectory(settingsDir);
 
             string settingsPath = BrowserConfig.SettingsPath;
             var fileService = new FileSettingsService(settingsPath);
 
-            AppSettingsBridge = new SettingsBridge(fileService);
+            AppSettingsBridge = new SettingsBridge(fileService, App.BrowserDataImporter, App.PasswordVault);
             AppSettingsBridge.OnSettingsSaved += HandleSettingsUpdate;
 
             // Загрузка сохраненных настроек (например, дефолтной поисковой системы)

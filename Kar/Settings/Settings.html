@@ -77,25 +77,95 @@
             <div id="section-content">
                 
             </div>
+            <section id="passwordVaultPanel" class="password-vault-panel" hidden aria-labelledby="passwordVaultTitle">
+                <h2 id="passwordVaultTitle">Зашифрованное хранилище</h2>
+                <p class="vault-description">Пароли шифруются мастер-паролем (AES-256-GCM, PBKDF2-SHA256) и хранятся только в профиле Windows этого пользователя. Автоматическое заполнение пока не включено.</p>
+                <p id="passwordVaultStatus" class="vault-status" role="status" aria-live="polite"></p>
+                <div id="passwordVaultCredentials" class="vault-credentials">
+                    <label id="passwordVaultMasterLabel" for="passwordVaultMasterPassword">Мастер-пароль</label>
+                    <input id="passwordVaultMasterPassword" type="password" autocomplete="current-password">
+                    <label id="passwordVaultConfirmLabel" for="passwordVaultConfirm" hidden>Повторите мастер-пароль</label>
+                    <input id="passwordVaultConfirm" type="password" autocomplete="new-password" hidden>
+                    <div class="vault-actions">
+                        <button type="button" id="createPasswordVaultBtn" class="primary-btn" hidden>Создать хранилище</button>
+                        <button type="button" id="unlockPasswordVaultBtn" class="primary-btn" hidden>Разблокировать</button>
+                        <button type="button" id="lockPasswordVaultBtn" class="secondary-btn" hidden>Заблокировать</button>
+                    </div>
+                </div>
+                <p class="vault-warning">Если вы забудете мастер-пароль, восстановить хранилище будет невозможно. CSV-экспорт содержит открытые пароли: удалите этот файл после импорта.</p>
+            </section>
         </div>
     </main>
 
     <!-- Модальное окно переноса данных -->
 
-    <div id="importModal" class="modal">
-        <div class="modal-content">
-            <h2>Данные для переноса</h2>
-            <div class="checkbox-group">
-                <label> <input type="checkbox" id="importHistory"> История</label>
-                <label><input type="checkbox" id="importBookmarks"> Закладки</label>
-                <label><input type="checkbox" id="importPasswords"> Пароли</label>
-                <label><input type="checkbox" id="importCookies"> Куки</label>
+    <div id="importModal" class="modal" aria-hidden="true">
+        <section class="import-dialog" role="dialog" aria-modal="true" aria-labelledby="importTitle" aria-describedby="importDescription">
+            <button type="button" id="closeImportBtn" class="dialog-close" aria-label="Закрыть окно импорта">&times;</button>
+
+            <div class="import-heading">
+                <div class="import-heading-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 16V4"></path>
+                        <path d="m7 9 5-5 5 5"></path>
+                        <path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"></path>
+                    </svg>
+                </div>
+                <div>
+                    <p class="eyebrow">ПЕРЕНОС ДАННЫХ</p>
+                    <h2 id="importTitle">Импорт из браузера</h2>
+                    <p id="importDescription" class="dialog-description">Выберите данные, которые хотите перенести.</p>
+                </div>
             </div>
+
+            <div class="import-source">
+                <div class="source-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="9"></circle>
+                        <path d="M3.6 9h16.8M3.6 15h16.8M12 3c2.3 2.5 3.4 5.5 3.4 9s-1.1 6.5-3.4 9c-2.3-2.5-3.4-5.5-3.4-9S9.7 5.5 12 3Z"></path>
+                    </svg>
+                </div>
+                <div class="source-copy">
+                    <span>Источник данных</span>
+                    <strong id="selectedBrowserName">Браузер не выбран</strong>
+                </div>
+                <span id="browserStatus" class="browser-status">Ожидание</span>
+            </div>
+
+            <fieldset class="import-options">
+                <legend>Что перенести</legend>
+                <div class="import-options-grid">
+                    <label class="import-option">
+                        <input type="checkbox" id="importHistory" class="import-checkbox">
+                        <span class="option-check" aria-hidden="true"></span>
+                        <span class="option-copy"><strong>История</strong><small>Посещённые сайты</small></span>
+                    </label>
+                    <label class="import-option">
+                        <input type="checkbox" id="importBookmarks" class="import-checkbox">
+                        <span class="option-check" aria-hidden="true"></span>
+                        <span class="option-copy"><strong>Закладки</strong><small>Сохранённые страницы</small></span>
+                    </label>
+                    <label class="import-option">
+                        <input type="checkbox" id="importPasswords" class="import-checkbox">
+                        <span class="option-check" aria-hidden="true"></span>
+                        <span class="option-copy"><strong>Пароли</strong><small>Из CSV-файла, экспортированного из браузера</small></span>
+                    </label>
+                    <label class="import-option">
+                        <input type="checkbox" id="importCookies" class="import-checkbox" disabled>
+                        <span class="option-check" aria-hidden="true"></span>
+                        <span class="option-copy"><strong>Файлы cookie</strong><small>Отключено: это данные активных сеансов</small></span>
+                    </label>
+                </div>
+            </fieldset>
+
+            <p class="import-note">Перед переносом закройте выбранный браузер. История и закладки импортируются из его основного профиля. Для паролей сначала создайте и разблокируйте хранилище в разделе «Пароли», затем выберите CSV-файл, экспортированный вручную из браузера. CSV содержит пароли в открытом виде — удалите его после импорта. Cookie не копируются, чтобы не переносить активные сеансы.</p>
+            <div id="importStatus" class="import-status" role="status" aria-live="polite" hidden></div>
+
             <div class="modal-actions">
-                <button id="startImportBtn" class="primary-btn">Перенести</button>
-                <button id="cancelImportBtn" class="secondary-btn">Отмена</button>
+                <button type="button" id="cancelImportBtn" class="secondary-btn">Отмена</button>
+                <button type="button" id="startImportBtn" class="primary-btn" disabled>Начать перенос</button>
             </div>
-        </div>
+        </section>
     </div>
 
     <script src="script.js"></script>

@@ -1,5 +1,6 @@
 const input = document.getElementById('SearchInput');
 const suggestionList = document.getElementById('SearchSuggestions');
+const searchError = document.getElementById('SearchError');
 let suggestionTimer;
 let suggestionRequestId = 0;
 let suggestions = [];
@@ -102,18 +103,27 @@ async function submitSearch(query) {
         return;
     }
 
+    searchError.hidden = true;
     try {
         const bridge = await getHomeBridge();
         const url = bridge
-            ? bridge.resolveSearchUrl(value)
+            ? await bridge.resolveSearchUrl(value)
             : `https://www.google.com/search?q=${encodeURIComponent(value)}`;
-        window.location.href = url;
+        if (typeof url !== "string" || !url.trim()) {
+            throw new Error("Система поиска вернула пустой адрес.");
+        }
+        window.location.assign(url);
     } catch (error) {
         console.error("Не удалось выполнить поиск:", error);
+        searchError.textContent = "Не удалось выполнить поиск. Проверьте соединение и попробуйте ещё раз.";
+        searchError.hidden = false;
     }
 }
 
-input.addEventListener("input", scheduleSuggestions);
+input.addEventListener("input", () => {
+    searchError.hidden = true;
+    scheduleSuggestions();
+});
 input.addEventListener("keydown", event => {
     if (event.key === "ArrowDown" && !suggestionList.hidden) {
         event.preventDefault();
@@ -148,30 +158,44 @@ async function loadPopularSites() {
         const sites = JSON.parse(jsonString);
 
         const grid = document.getElementById('PopularSitesGrid');
-        grid.innerHTML = '';
-
+        grid.replaceChildren();
+        let renderedCount = 0;
         sites.forEach(site => {
-            const div = document.createElement('div');
-            div.className = 'popularWeb';
-
-            let domain = "";
+            let url;
             try {
-                domain = new URL(site.url).hostname;
-            } catch (e) { }
+                url = new URL(site.url);
+            } catch {
+                return;
+            }
+            if ((url.protocol !== "http:" && url.protocol !== "https:") ||
+                url.username || url.password || renderedCount >= 12) {
+                return;
+            }
 
-            const iconUrl = domain ? `https://www.google.com/s2/favicons?domain=${domain}&sz=64` : '';
-            const displayTitle = site.title && site.title !== 'Без названия' ? site.title : domain;
+            const card = document.createElement('div');
+            card.className = 'popularWeb';
+            const link = document.createElement('a');
+            link.className = 'PopularSiteLink';
+            link.href = url.href;
 
-            div.innerHTML = `
-                <a href="${site.url}" style="display:flex; flex-direction:column; align-items:center; justify-content:center; width:100%; height:100%; text-decoration:none; color:inherit; padding:10px; box-sizing:border-box;">
-                    <img src="${iconUrl}" style="width:32px; height:32px; border-radius:50%; margin-bottom:8px;" onerror="this.style.display='none'">
-                    <span style="font-size:12px; text-align:center; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${displayTitle}</span>
-                </a>
-            `;
-            grid.appendChild(div);
+            const titleText = site.title && site.title !== 'Без названия'
+                ? site.title
+                : url.hostname;
+            const icon = document.createElement('span');
+            icon.className = 'PopularSiteIcon';
+            icon.setAttribute('aria-hidden', 'true');
+            icon.textContent = titleText.trim().charAt(0).toUpperCase() || "•";
+
+            const title = document.createElement('span');
+            title.className = 'PopularSiteTitle';
+            title.textContent = titleText;
+            link.append(icon, title);
+            card.appendChild(link);
+            grid.appendChild(card);
+            renderedCount++;
         });
 
-        const emptySlots = 12 - sites.length;
+        const emptySlots = 12 - renderedCount;
         for (let i = 0; i < emptySlots; i++) {
             const emptyDiv = document.createElement('div');
             emptyDiv.className = 'popularWeb';
@@ -183,6 +207,68 @@ async function loadPopularSites() {
         console.error("Ошибка загрузки популярных сайтов:", error);
     }
 }
+
+let importedBookmarksOffset = 0;
+let loadingImportedBookmarks = false;
+
+async function loadImportedBookmarks() {
+    const section = document.getElementById("ImportedBookmarksSection");
+    const grid = document.getElementById("ImportedBookmarksGrid");
+    const loadMore = document.getElementById("LoadMoreBookmarks");
+    if (loadingImportedBookmarks) {
+        return;
+    }
+
+    loadingImportedBookmarks = true;
+    loadMore.disabled = true;
+    try {
+        const bridge = await getHomeBridge();
+        if (!bridge) {
+            return;
+        }
+
+        const result = await bridge.getImportedBookmarks(importedBookmarksOffset);
+        const bookmarks = JSON.parse(result);
+        bookmarks.forEach(bookmark => {
+            let url;
+            try {
+                url = new URL(bookmark.url);
+            } catch {
+                return;
+            }
+            if (url.protocol !== "http:" && url.protocol !== "https:") {
+                return;
+            }
+
+            const link = document.createElement("a");
+            link.className = "ImportedBookmark";
+            link.href = url.href;
+            link.title = bookmark.title || url.hostname;
+
+            const icon = document.createElement("span");
+            icon.className = "ImportedBookmarkIcon";
+            icon.setAttribute("aria-hidden", "true");
+            icon.textContent = (bookmark.title || url.hostname).trim().charAt(0).toUpperCase() || "•";
+
+            const title = document.createElement("span");
+            title.className = "ImportedBookmarkTitle";
+            title.textContent = bookmark.title || url.hostname;
+
+            link.append(icon, title);
+            grid.appendChild(link);
+        });
+        importedBookmarksOffset += bookmarks.length;
+        loadMore.hidden = bookmarks.length < 50;
+        section.hidden = grid.childElementCount === 0;
+    } catch (error) {
+        console.error("Не удалось загрузить закладки:", error);
+    } finally {
+        loadingImportedBookmarks = false;
+        loadMore.disabled = false;
+    }
+}
+
+document.getElementById("LoadMoreBookmarks").addEventListener("click", loadImportedBookmarks);
 
 function updateNetworkSpeed(download, upload){
     const dlSpeed = document.getElementById('dlSpeed');
@@ -219,4 +305,5 @@ function startNetworkMonitor(){
 }
 
 loadPopularSites();
+loadImportedBookmarks();
 startNetworkMonitor();

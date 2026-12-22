@@ -16,7 +16,7 @@
     box-sizing: border-box;
     margin: 0;
     padding: 0;
-    transition: background-color 0.2s, border-color 0.2s, transform 0.2s, box-shadow 0.2s;
+    transition: background-color 0.26s, border-color 0.26s, transform 0.26s, box-shadow 0.26s;
 }
 
 body {
@@ -91,7 +91,7 @@ header {
     border-radius: 12px;
     padding: 6px 16px;
     width: 320px;
-    transition: all 0.2s;
+    transition: all 0.26s;
 }
 
 .search_Bar:focus-within {
@@ -167,7 +167,7 @@ header {
     font-weight: 500;
     color: var(--text-secondary);
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all 0.26s;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -354,38 +354,427 @@ input:focus + .slider {
     box-shadow: 0 0 1px var(--primary-color);
 }
 
-/* Модальное окно */
-.modal{
+body.dialog-open {
+    overflow: hidden;
+}
+
+.modal {
     display: none;
     position: fixed;
+    inset: 0;
     z-index: 1000;
-    left: 0;
-    top: 0;
-    width: 100%;
-    height: 100%;
-    background-color: #808080;
-}
-.modal-content{
-    background-color: #fefefe;
-    margin: 15% auto;
-    padding: 20px;
-    border: 1px solid #888;
-    width: 300px;
-    border-radius: 8px;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(2, 6, 23, 0.76);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
 }
 
-.checkbox-group{
+.modal.is-open {
+    display: flex;
+}
+
+.import-dialog {
+    position: relative;
+    width: min(560px, 100%);
+    max-height: min(760px, calc(100vh - 48px));
+    overflow-y: auto;
+    padding: 32px;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 22px;
+    background: linear-gradient(145deg, #172033, #0f172a 72%);
+    color: var(--text-primary);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.52);
+    animation: fadeIn 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dialog-close {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-secondary);
+    font-size: 24px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.dialog-close:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--text-primary);
+}
+
+.import-heading {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    padding-right: 32px;
+}
+
+.import-heading-icon,
+.source-icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    border: 1px solid rgba(96, 165, 250, 0.25);
+    background: rgba(59, 130, 246, 0.13);
+    color: #60a5fa;
+}
+
+.import-heading-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 15px;
+}
+
+.import-heading-icon svg {
+    width: 24px;
+    height: 24px;
+}
+
+.eyebrow {
+    margin: 1px 0 5px;
+    color: #60a5fa;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.3px;
+}
+
+.import-heading h2 {
+    font-family: var(--font-display);
+    font-size: 23px;
+    line-height: 1.2;
+}
+
+.dialog-description {
+    margin-top: 7px;
+    color: var(--text-secondary);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.import-source {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 24px;
+    padding: 14px;
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.035);
+}
+
+.source-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+}
+
+.source-icon svg {
+    width: 21px;
+    height: 21px;
+}
+
+.source-copy {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.source-copy span {
+    color: var(--text-dimmed);
+    font-size: 11px;
+}
+
+.source-copy strong {
+    overflow: hidden;
+    font-size: 14px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.browser-status {
+    flex-shrink: 0;
+    padding: 5px 9px;
+    border-radius: 999px;
+    background: rgba(34, 197, 94, 0.12);
+    color: #86efac;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.browser-status.is-running {
+    background: rgba(245, 158, 11, 0.14);
+    color: #fcd34d;
+}
+
+.browser-status.is-error {
+    background: rgba(239, 68, 68, 0.14);
+    color: #fca5a5;
+}
+
+.import-options {
+    margin: 24px 0 0;
+    padding: 0;
+    border: 0;
+}
+
+.import-options legend {
+    margin-bottom: 12px;
+    color: var(--text-primary);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.import-options-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.import-option {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-height: 68px;
+    padding: 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 13px;
+    background: rgba(255, 255, 255, 0.035);
+    cursor: pointer;
+}
+
+.import-option:hover {
+    border-color: rgba(96, 165, 250, 0.5);
+    background: rgba(59, 130, 246, 0.08);
+}
+
+.import-checkbox {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+}
+
+.option-check {
+    display: grid;
+    place-items: center;
+    flex: 0 0 18px;
+    width: 18px;
+    height: 18px;
+    border: 1px solid #64748b;
+    border-radius: 5px;
+    color: white;
+}
+
+.option-check::after {
+    width: 8px;
+    height: 4px;
+    border-bottom: 2px solid currentColor;
+    border-left: 2px solid currentColor;
+    content: "";
+    transform: rotate(-45deg) scale(0);
+}
+
+.import-checkbox:checked + .option-check {
+    border-color: var(--primary-color);
+    background: var(--primary-color);
+}
+
+.import-checkbox:checked + .option-check::after {
+    transform: rotate(-45deg) scale(1);
+}
+
+.import-checkbox:focus-visible + .option-check {
+    outline: 3px solid rgba(59, 130, 246, 0.35);
+    outline-offset: 2px;
+}
+
+.option-copy {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    margin: 15px 0;
+    gap: 4px;
+    min-width: 0;
 }
 
-.modal-actions{
+.option-copy strong {
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.option-copy small {
+    color: var(--text-dimmed);
+    font-size: 10px;
+    line-height: 1.3;
+}
+
+.import-note {
+    margin-top: 16px;
+    color: var(--text-dimmed);
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+.import-status {
+    margin-top: 14px;
+    padding: 11px 13px;
+    border: 1px solid rgba(96, 165, 250, 0.2);
+    border-radius: 10px;
+    background: rgba(59, 130, 246, 0.08);
+    color: #bfdbfe;
+    font-size: 12px;
+    line-height: 1.45;
+}
+
+.import-status[data-kind="warning"] {
+    border-color: rgba(245, 158, 11, 0.25);
+    background: rgba(245, 158, 11, 0.08);
+    color: #fde68a;
+}
+
+.import-status[data-kind="error"] {
+    border-color: rgba(239, 68, 68, 0.25);
+    background: rgba(239, 68, 68, 0.08);
+    color: #fecaca;
+}
+
+.import-status[data-kind="success"] {
+    border-color: rgba(34, 197, 94, 0.25);
+    background: rgba(34, 197, 94, 0.08);
+    color: #bbf7d0;
+}
+
+.modal-actions {
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 22px;
 }
 
+.primary-btn,
+.secondary-btn {
+    min-height: 40px;
+    padding: 0 16px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font: 600 13px var(--font-sans);
+    cursor: pointer;
+}
+
+.primary-btn {
+    background: var(--primary-color);
+    color: white;
+}
+
+.primary-btn:hover:not(:disabled) {
+    background: var(--primary-hover);
+    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.25);
+}
+
+.primary-btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+}
+
+.secondary-btn {
+    border-color: var(--border-color);
+    background: transparent;
+    color: var(--text-secondary);
+}
+
+.secondary-btn:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-primary);
+}
+
+.setting-hint {
+    color: var(--text-dimmed);
+    font-size: 12px;
+    line-height: 1.45;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+.password-vault-panel {
+    padding: 22px 24px;
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    background: var(--card-bg);
+    animation: fadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.password-vault-panel h2 {
+    margin-bottom: 8px;
+    font-family: var(--font-display);
+    font-size: 18px;
+}
+
+.vault-description,
+.vault-warning {
+    color: var(--text-secondary);
+    font-size: 13px;
+    line-height: 1.55;
+}
+
+.vault-warning {
+    margin-top: 16px;
+    color: #fbbf24;
+}
+
+.vault-status {
+    margin-top: 14px;
+    color: #93c5fd;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.vault-status[data-kind="error"] {
+    color: #fca5a5;
+}
+
+.vault-credentials {
+    display: grid;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+.vault-credentials label {
+    color: var(--text-secondary);
+    font-size: 13px;
+}
+
+.vault-credentials input[type="password"] {
+    width: min(100%, 420px);
+    padding: 10px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 9px;
+    outline: none;
+    background: #0b0f19;
+    color: var(--text-primary);
+    font: inherit;
+}
+
+.vault-credentials input[type="password"]:focus {
+    border-color: var(--primary-color);
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+}
+
+.vault-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 6px;
+}
 
 @keyframes fadeIn {
     from {
@@ -395,6 +784,17 @@ input:focus + .slider {
     to {
         opacity: 1;
         transform: translateY(0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
     }
 }
 
@@ -415,5 +815,33 @@ input:focus + .slider {
     select, input[type="text"]:not(#search-input) {
         width: 100%;
         min-width: 0;
+    }
+}
+
+@media (max-width: 540px) {
+    .modal {
+        padding: 12px;
+    }
+
+    .import-dialog {
+        padding: 24px 18px 18px;
+        border-radius: 18px;
+    }
+
+    .import-heading {
+        gap: 12px;
+        padding-right: 28px;
+    }
+
+    .import-heading h2 {
+        font-size: 20px;
+    }
+
+    .import-options-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .modal-actions > button {
+        flex: 1;
     }
 }

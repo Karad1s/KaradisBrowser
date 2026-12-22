@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Interop;
 
 namespace Kar
@@ -12,6 +13,8 @@ namespace Kar
         private const int WS_VISIBLE = 0x10000000;
         private const int WS_CLIPCHILDREN = 0x02000000;
         private const int WS_CLIPSIBLINGS = 0x04000000;
+        private const int WS_TABSTOP = 0x00010000;
+        private const int SS_BLACKRECT = 0x00000004;
 
         private const int SWP_NOZORDER = 0x0004;
         private const uint SWP_NOACTIVATE = 0x0010;
@@ -20,6 +23,8 @@ namespace Kar
         private IntPtr _handle = IntPtr.Zero;
 
         public IntPtr HostHandle => _handle;
+        public int WidthInPixels => ToPixels(ActualWidth, VisualTreeHelper.GetDpi(this).DpiScaleX);
+        public int HeightInPixels => ToPixels(ActualHeight, VisualTreeHelper.GetDpi(this).DpiScaleY);
 
         protected override HandleRef BuildWindowCore(HandleRef hwndParent)
         {
@@ -37,14 +42,16 @@ namespace Kar
         WS_CHILD |
         WS_VISIBLE |
         WS_CLIPCHILDREN |
-        WS_CLIPSIBLINGS,
+        WS_CLIPSIBLINGS |
+        WS_TABSTOP |
+        SS_BLACKRECT,
         0,
         0,
         1,
         1,
         hwndParent.Handle,
         IntPtr.Zero,
-        IntPtr.Zero,
+        moduleHandle,
         IntPtr.Zero);
 
             if(_handle == IntPtr.Zero)
@@ -75,16 +82,20 @@ namespace Kar
         public void ResizeDevTools()
         {
             if (_handle == IntPtr.Zero) return;
-            int width = Math.Max(1, (int)ActualWidth);
-            int height = Math.Max(1, (int)ActualHeight);
+            int width = WidthInPixels;
+            int height = HeightInPixels;
 
-            EnumChildWindows(_handle, (hwnd, lParam) =>
+            IntPtr child = FindWindowEx(_handle, IntPtr.Zero, null, null);
+            while (child != IntPtr.Zero)
             {
-                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, width, height,
+                SetWindowPos(child, IntPtr.Zero, 0, 0, width, height,
                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-                return true;
-            },IntPtr.Zero);
+                child = FindWindowEx(_handle, child, null, null);
+            }
         }
+
+        private static int ToPixels(double dips, double scale) =>
+            Math.Max(1, (int)Math.Ceiling(dips * scale));
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr GetModuleHandle(string? lpModuleName);
@@ -101,15 +112,16 @@ namespace Kar
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool DestroyWindow(IntPtr hwnd);
 
-        [DllImport("user32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool EnumChildWindows(IntPtr parentHandle, EnumProc calback, IntPtr lParam);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr FindWindowEx(
+            IntPtr parentHandle,
+            IntPtr childAfter,
+            string? className,
+            string? windowName);
 
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool SetWindowPos(
             IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
-        private delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
-
     }
 }

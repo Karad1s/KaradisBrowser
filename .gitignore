@@ -365,5 +365,15 @@ FodyWeavers.xsd
 
 
 *.db
-*.gitignore
-*.gitattributes
+*.db-wal
+*.db-shm
+*.db-journal
+
+# KaradisBrowser user data and legacy in-repository profile files
+/Kar/Settings/Settings.json
+/Kar/Settings/session.yaml
+/Kar/HistoryPage/history.db
+/Kar/history.db
+/Kar/bookmarks.db
+/Kar/password-vault.json
+/Kar/CEF/

@@ -276,12 +276,34 @@
                                 </Border.Style>
 
                                 <Border.ToolTip>
-                                    <ToolTip Background="Transparent" BorderThickness="0" Padding="0">
+                                    <ToolTip Background="Transparent" BorderThickness="0" Padding="0"
+                                             DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
+                                             Opened="TabPreviewToolTip_Opened">
                                         <Border Background="#E60F172A" BorderBrush="#14FFFFFF" BorderThickness="1" CornerRadius="12" Width="280" Padding="12">
                                             <Border.Effect>
                                                 <DropShadowEffect BlurRadius="15" ShadowDepth="2" Opacity="0.4"/>
                                             </Border.Effect>
                                             <StackPanel>
+                                                <Grid Height="144" Margin="0,0,0,10">
+                                                    <Border Background="#0B1220" CornerRadius="8"/>
+                                                    <Image Source="{Binding PreviewImage}" Stretch="UniformToFill"/>
+                                                    <TextBlock Text="Предпросмотр недоступен"
+                                                               Foreground="#64748B"
+                                                               FontSize="11"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding PreviewImage}" Value="{x:Null}">
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Grid>
                                                 <!-- Header -->
                                                 <TextBlock Text="Вкладка" Foreground="#94A3B8" FontSize="11" FontWeight="Bold" Margin="0,0,0,4"/>
 
@@ -621,7 +643,7 @@
                           DragCompleted="DevToolsSplitter_DragCompleted"/>
 
             <Grid x:Name="DevToolsCont" Grid.Row="2" Grid.Column="0" Background="#1e1e1e">
-               <local:DevToolsHost x:Name="DevToolsHost"/>
+               <local:DevToolsHost x:Name="DevToolsHost" Focusable="True"/>
             </Grid>
 
         </Grid>

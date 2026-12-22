@@ -9,14 +9,20 @@ namespace Kar
         public static readonly string SettingsDirName = "Settings";
         public static readonly string SettingsFileName = "Settings.json";
         public static readonly string SessionFileName = "session.yaml";
-        
+
+        public static string UserDataDir => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "KaradisBrowser");
+        public static string UserSettingsDir => Path.Combine(UserDataDir, SettingsDirName);
+
         public static string SettingsDir => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, SettingsDirName);
-        public static string SettingsPath => Path.Combine(SettingsDir, SettingsFileName);
-        public static string SessionPath => Path.Combine(SettingsDir, SessionFileName);
+        public static string SettingsPath => Path.Combine(UserSettingsDir, SettingsFileName);
+        public static string SettingsHtmlPath => Path.Combine(SettingsDir, "settings.html");
+        public static string SessionPath => Path.Combine(UserSettingsDir, SessionFileName);
 
         public static string HistoryDir => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "HistoryPage");
         public static string HistoryHtmlPath => Path.Combine(HistoryDir, "history.html");
-        public static string HistoryDbPath => "history.db";
+        public static string HistoryDbPath => Path.Combine(UserDataDir, "history.db");
 
         public static string LibraryDir => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Library");
         public static string LibraryHtmlPath => Path.Combine(LibraryDir, "library.html");

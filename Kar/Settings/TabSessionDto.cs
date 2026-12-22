@@ -38,7 +38,7 @@ namespace Kar.Settings
         /// </summary>
         public SessionManager()
         {
-            _sessionFilePath = Path.Combine(System.AppDomain.CurrentDomain.BaseDirectory, "Settings", "session.yaml");
+            _sessionFilePath = BrowserConfig.SessionPath;
         }
 
         /// <summary>

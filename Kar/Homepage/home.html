@@ -19,10 +19,16 @@
                autocomplete="off" role="combobox" aria-autocomplete="list"
                aria-expanded="false" aria-controls="SearchSuggestions">
         <ul id="SearchSuggestions" class="SearchSuggestions" role="listbox" hidden></ul>
+        <p id="SearchError" class="SearchError" role="alert" hidden></p>
     </div>
     <div class="GridMostPopular" id="PopularSitesGrid">
 
     </div>
+    <section id="ImportedBookmarksSection" class="ImportedBookmarksSection" hidden>
+        <h2>Закладки</h2>
+        <div id="ImportedBookmarksGrid" class="ImportedBookmarksGrid"></div>
+        <button id="LoadMoreBookmarks" class="LoadMoreBookmarks" type="button" hidden>Показать ещё</button>
+    </section>
     <div class="networkSpeed">
         <div id="dlSpeed">0 GB/s</div>
         <div id="upSpeed">0 GB/s</div>

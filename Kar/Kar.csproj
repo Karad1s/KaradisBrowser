@@ -19,14 +19,11 @@
     <None Remove="Homepage\script.js" />
     <None Remove="Settings\script.js" />
     <None Remove="Settings\Settings.html" />
-    <None Remove="Settings\settings.json" />
+    <None Remove="Settings\default-settings.json" />
     <None Remove="Settings\style.css" />
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="HistoryPage\history.db">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
     <Content Include="HistoryPage\history.html">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </Content>
@@ -39,12 +36,15 @@
     <Content Include="Homepage\script.js">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </Content>
-    <Content Include="Settings\settings.json">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
     <Content Include="Shortcut\shortcut.yaml">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Settings\default-settings.json">
+      <LogicalName>Kar.Settings.DefaultSettings.json</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
   <ItemGroup>

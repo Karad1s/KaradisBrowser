@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
+using System.Windows.Media;
 
 namespace Kar
 {
@@ -22,6 +23,7 @@ namespace Kar
         private TabLifecycleState _lifecycleState = TabLifecycleState.Active;
         private long? _javascriptHeapBytes;
         private long? _sharedCefWorkingSetBytes;
+        private ImageSource? _previewImage;
 
         /// <summary>
         /// Флаг режима инкогнито (приватного просмотра).
@@ -56,6 +58,22 @@ namespace Kar
             set 
             { 
                 _url = value; 
+                PreviewImage = null;
+                OnPropertyChanged();
+            }
+        }
+
+        public ImageSource? PreviewImage
+        {
+            get => _previewImage;
+            set
+            {
+                if (ReferenceEquals(_previewImage, value))
+                {
+                    return;
+                }
+
+                _previewImage = value;
                 OnPropertyChanged();
             }
         }
@@ -311,6 +329,7 @@ namespace Kar
         /// </summary>
         public void Dispose()
         {
+            PreviewImage = null;
             if (BrowserOperations != null)
             {
                 BrowserOperations.AddressChanged -= OnBrowserAddressChanged;

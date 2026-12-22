@@ -30,9 +30,24 @@ namespace Kar.Homepage
             return JsonSerializer.Serialize(suggestions);
         }
 
-        public string ResolveSearchUrl(string query)
+        public Task<string> ResolveSearchUrl(string query)
         {
-            return _resolveSearchUrl(query);
+            return Task.FromResult(_resolveSearchUrl(query));
+        }
+
+        public async Task<string> GetImportedBookmarks(int offset)
+        {
+            bool isHomepage = await _browser.Dispatcher
+                .InvokeAsync(() => IsHomepageUrl(_browser.Address))
+                .Task
+                .ConfigureAwait(false);
+            if (!isHomepage)
+            {
+                return "[]";
+            }
+
+            var bookmarks = await App.BookmarksRepo.GetPageAsync(offset, 50).ConfigureAwait(false);
+            return JsonSerializer.Serialize(bookmarks);
         }
 
         public void StartNetworkMonitor()

@@ -3,8 +3,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Threading.Tasks;
-using System.Collections.Generic;
-using Microsoft.Data.Sqlite;
+using Microsoft.Win32;
+using System.Windows;
 namespace Kar.Settings
 {
     /// <summary>
@@ -28,6 +28,7 @@ namespace Kar.Settings
     public class FileSettingsService : ISettingsService
     {
         private readonly string _filePath;
+        private static readonly Lazy<string> DefaultSettings = new(LoadDefaultSettings);
 
         /// <summary>
         /// Инициализирует новый экземпляр файлового сервиса настроек.
@@ -35,15 +36,31 @@ namespace Kar.Settings
         /// <param name="filePath">Полный путь к файлу конфигурации.</param>
         public FileSettingsService(string filePath) => _filePath = filePath;
 
-        /// <summary>
-        /// Считывает содержимое файла настроек. Если файл не существует, возвращает пустой JSON-объект.
-        /// </summary>
-        public string LoadSettings() => File.Exists(_filePath) ? File.ReadAllText(_filePath) : "{}";
+        /// <summary>Returns saved settings or the embedded defaults if this is the first launch.</summary>
+        public static string DefaultSettingsJson => DefaultSettings.Value;
 
-        /// <summary>
-        /// Записывает строку настроек в указанный файл, перезаписывая его содержимое.
-        /// </summary>
-        public void SaveSettings(string settings) => File.WriteAllText(_filePath, settings);
+        public string LoadSettings() =>
+            File.Exists(_filePath) ? File.ReadAllText(_filePath) : DefaultSettingsJson;
+
+        public void SaveSettings(string settings)
+        {
+            string? directory = Path.GetDirectoryName(_filePath);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            File.WriteAllText(_filePath, settings);
+        }
+
+        private static string LoadDefaultSettings()
+        {
+            using Stream stream = typeof(FileSettingsService).Assembly
+                .GetManifestResourceStream("Kar.Settings.DefaultSettings.json") ??
+                throw new InvalidOperationException("В сборке отсутствуют настройки по умолчанию.");
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
+        }
     }
 
     /// <summary>
@@ -53,7 +70,8 @@ namespace Kar.Settings
     public class SettingsBridge
     {
         private readonly ISettingsService _settingsService;
-        private readonly Dictionary<string, (string ProcessName, string DataPath)> _supportedBrowsers;
+        private readonly IBrowserDataImportService _browserDataImportService;
+        private readonly PasswordVaultService? _passwordVaultService;
 
         /// <summary>
         /// Событие, возникающее при успешном сохранении настроек.
@@ -65,20 +83,15 @@ namespace Kar.Settings
         /// Инициализирует новый экземпляр моста настроек с использованием внедрения зависимостей (DI).
         /// </summary>
         /// <param name="settingsService">Сервис для работы с хранилищем настроек.</param>
-        public SettingsBridge(ISettingsService settingsService)
+        public SettingsBridge(
+            ISettingsService settingsService,
+            IBrowserDataImportService browserDataImportService,
+            PasswordVaultService? passwordVaultService = null)
         {
-            _settingsService = settingsService;
-
-            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string roamingAppData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-
-            _supportedBrowsers = new Dictionary<string, (string, string)>
-                {
-                    { "Google Chrome", ("chrome", Path.Combine(localAppData, @"Google\Chrome\User Data")) },
-                    { "Mozilla Firefox", ("firefox", Path.Combine(roamingAppData, @"Mozilla\Firefox\Profiles")) },
-                    { "Microsoft Edge", ("msedge", Path.Combine(localAppData, @"Microsoft\Edge\User Data")) }
-            };
-
+            _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
+            _browserDataImportService = browserDataImportService ??
+                throw new ArgumentNullException(nameof(browserDataImportService));
+            _passwordVaultService = passwordVaultService;
         }
            
         /// <summary>
@@ -112,82 +125,190 @@ namespace Kar.Settings
 
         public string GetInstalledBrowsers()
         {
-            var installed = new List<string>();
-            foreach (var browser in _supportedBrowsers)
+            return JsonSerializer.Serialize(_browserDataImportService.GetInstalledBrowsers());
+        }
+
+        public bool IsBrowserRunning(string browserName) =>
+            _browserDataImportService.IsBrowserRunning(browserName);
+
+        public Task<string> ImportData(string browserName, string optionsJson) =>
+            _browserDataImportService.ImportDataAsync(browserName, optionsJson);
+
+        public async Task<string> GetPasswordVaultStatus()
+        {
+            if (_passwordVaultService is null)
             {
-                if (Directory.Exists(browser.Value.DataPath))
+                return JsonSerializer.Serialize(new PasswordVaultStatus(false, false, 0));
+            }
+
+            return JsonSerializer.Serialize(await _passwordVaultService.GetStatusAsync().ConfigureAwait(false));
+        }
+
+        public Task<string> CreatePasswordVault(string masterPassword) =>
+            _passwordVaultService?.CreateVaultAsync(masterPassword) ??
+            Task.FromResult("Ошибка: хранилище паролей недоступно.");
+
+        public Task<string> UnlockPasswordVault(string masterPassword) =>
+            _passwordVaultService?.UnlockVaultAsync(masterPassword) ??
+            Task.FromResult("Ошибка: хранилище паролей недоступно.");
+
+        public Task<string> LockPasswordVault() =>
+            _passwordVaultService?.LockVaultAsync() ??
+            Task.FromResult("Ошибка: хранилище паролей недоступно.");
+
+        public Task<string> ImportPasswordsFromCsvAsync(string csvPath) =>
+            _passwordVaultService?.ImportCsvFileAsync(csvPath) ??
+            Task.FromResult("Ошибка: хранилище паролей недоступно.");
+    }
+
+    public sealed class BrowserSettingsBridge
+    {
+        private readonly SettingsBridge _settingsBridge;
+        private readonly CefSharp.Wpf.ChromiumWebBrowser _browser;
+
+        public BrowserSettingsBridge(
+            SettingsBridge settingsBridge,
+            CefSharp.Wpf.ChromiumWebBrowser browser)
+        {
+            _settingsBridge = settingsBridge ?? throw new ArgumentNullException(nameof(settingsBridge));
+            _browser = browser ?? throw new ArgumentNullException(nameof(browser));
+        }
+
+        public async Task<string> GetSettings()
+        {
+            return await IsSettingsPageAsync().ConfigureAwait(false)
+                ? _settingsBridge.GetSettings()
+                : "{}";
+        }
+
+        public async Task<bool> SaveSettings(string settings)
+        {
+            if (!await IsSettingsPageAsync().ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            return await _browser.Dispatcher
+                .InvokeAsync(() => _settingsBridge.SaveSettings(settings))
+                .Task
+                .ConfigureAwait(false);
+        }
+
+        public async Task<string> GetInstalledBrowsers()
+        {
+            return await IsSettingsPageAsync().ConfigureAwait(false)
+                ? _settingsBridge.GetInstalledBrowsers()
+                : "[]";
+        }
+
+        public async Task<bool> IsBrowserRunning(string browserName)
+        {
+            return await IsSettingsPageAsync().ConfigureAwait(false) &&
+                _settingsBridge.IsBrowserRunning(browserName);
+        }
+
+        public async Task<string> GetPasswordVaultStatus()
+        {
+            return await IsSettingsPageAsync().ConfigureAwait(false)
+                ? await _settingsBridge.GetPasswordVaultStatus().ConfigureAwait(false)
+                : JsonSerializer.Serialize(new PasswordVaultStatus(false, false, 0));
+        }
+
+        public async Task<string> CreatePasswordVault(string masterPassword)
+        {
+            return await IsSettingsPageAsync().ConfigureAwait(false)
+                ? await _settingsBridge.CreatePasswordVault(masterPassword).ConfigureAwait(false)
+                : "Ошибка: управление хранилищем доступно только на странице настроек.";
+        }
+
+        public async Task<string> UnlockPasswordVault(string masterPassword)
+        {
+            return await IsSettingsPageAsync().ConfigureAwait(false)
+                ? await _settingsBridge.UnlockPasswordVault(masterPassword).ConfigureAwait(false)
+                : "Ошибка: управление хранилищем доступно только на странице настроек.";
+        }
+
+        public async Task<string> LockPasswordVault()
+        {
+            return await IsSettingsPageAsync().ConfigureAwait(false)
+                ? await _settingsBridge.LockPasswordVault().ConfigureAwait(false)
+                : "Ошибка: управление хранилищем доступно только на странице настроек.";
+        }
+
+        public async Task<string> ImportData(string browserName, string optionsJson)
+        {
+            if (!await IsSettingsPageAsync().ConfigureAwait(false))
+            {
+                return "Ошибка: импорт доступен только на странице настроек.";
+            }
+
+            return await _settingsBridge.ImportData(browserName, optionsJson).ConfigureAwait(false);
+        }
+
+        public async Task<string> ImportPasswordsFromCsv()
+        {
+            if (!await IsSettingsPageAsync().ConfigureAwait(false))
+            {
+                return "Ошибка: импорт доступен только на странице настроек.";
+            }
+
+            PasswordVaultStatus? vaultStatus = JsonSerializer.Deserialize<PasswordVaultStatus>(
+                await _settingsBridge.GetPasswordVaultStatus().ConfigureAwait(false));
+            if (vaultStatus?.Unlocked != true)
+            {
+                return "Ошибка: сначала создайте и разблокируйте хранилище в разделе «Пароли».";
+            }
+
+            string? csvPath = await _browser.Dispatcher
+                .InvokeAsync(() =>
                 {
-                    installed.Add(browser.Key);
-                }
-            }
-            return JsonSerializer.Serialize(installed);
-        }
+                    var dialog = new OpenFileDialog
+                    {
+                        Title = "Выберите CSV-файл экспортированных паролей",
+                        Filter = "CSV-файлы (*.csv)|*.csv",
+                        CheckFileExists = true,
+                        Multiselect = false
+                    };
+                    Window owner = Window.GetWindow(_browser) ??
+                        throw new InvalidOperationException("Не удалось определить окно браузера.");
+                    return dialog.ShowDialog(owner) == true ? dialog.FileName : null;
+                })
+                .Task
+                .ConfigureAwait(false);
 
-        public bool IsBrowserRunning(string browserName)
-        {
-            if (!_supportedBrowsers.ContainsKey(browserName)) return false;
-
-            string processName = _supportedBrowsers[browserName].ProcessName;
-            Process[] processes = Process.GetProcessesByName(processName);
-            return processes.Length > 0;
-        }
-        public string ImportData(string browserName, string optionsJson)
-        {
-            if (!_supportedBrowsers.ContainsKey(browserName)) return "Ошибка: Браузер не найден.";
-
-            var options = JsonSerializer.Deserialize<ImportOptions>(optionsJson);
-            if (options == null)
+            if (csvPath is null)
             {
-                return "Ошибка: параметры импорта отсутствуют.";
+                return "Предупреждение: импорт паролей отменён.";
             }
 
-            string dataPath = _supportedBrowsers[browserName].DataPath;
-
-            //Структура вызовов парсера
-            try
+            if (!await IsSettingsPageAsync().ConfigureAwait(false))
             {
-                if (options.History) ImportHistory(dataPath, browserName);
-                if (options.Bookmarks) ImportBookmarks(dataPath, browserName);
-                if (options.Cookies) ImportCookies(dataPath, browserName);
-                if (options.Passwords) ImportPasswords(dataPath, browserName);
-
-                return "Импорт данных завершен успешно.";
+                return "Ошибка: импорт доступен только на странице настроек.";
             }
-            catch (Exception ex)
-            {
-                return $"Ошибка при импорте данных: {ex.Message}";
-            }
+
+            return await _settingsBridge.ImportPasswordsFromCsvAsync(csvPath).ConfigureAwait(false);
         }
 
-        private void ImportHistory(string dataPath, string browserName)
+        private Task<bool> IsSettingsPageAsync()
         {
-            // Реализовать логику импорта истории браузера
-            Debug.WriteLine($"Импорт истории из {browserName} по пути {dataPath}");
-        }
-
-        private void ImportBookmarks(string dataPath, string browserName)
-        {
-            // Реализовать логику импорта закладок браузера
-            Debug.WriteLine($"Импорт закладок из {browserName} по пути {dataPath}");
-        }
-
-        private void ImportCookies(string dataPath, string browserName)
-        {
-            // Реализовать логику импорта cookies браузера
-            Debug.WriteLine($"Импорт cookies из {browserName} по пути {dataPath}");
-        }
-        private void ImportPasswords(string dataPath, string browserName)
-        {
-            // Реализовать логику импорта паролей браузера
-            Debug.WriteLine($"Импорт паролей из {browserName} по пути {dataPath}");
-        }
-
-        private class ImportOptions
-        {
-            public bool History { get; set; }
-            public bool Bookmarks { get; set; }
-            public bool Cookies { get; set; }
-            public bool Passwords { get; set; }
+            return _browser.Dispatcher
+                .InvokeAsync(() =>
+                {
+                    try
+                    {
+                        return Uri.TryCreate(_browser.Address, UriKind.Absolute, out Uri? address) &&
+                            address.IsFile &&
+                            string.Equals(
+                                Path.GetFullPath(address.LocalPath),
+                                Path.GetFullPath(BrowserConfig.SettingsHtmlPath),
+                                StringComparison.OrdinalIgnoreCase);
+                    }
+                    catch (ArgumentException)
+                    {
+                        return false;
+                    }
+                })
+                .Task;
         }
     }
 }

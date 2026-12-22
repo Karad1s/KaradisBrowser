@@ -12,6 +12,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using WinState = System.Windows.WindowState;
 using CefSharp;
@@ -36,6 +37,8 @@ namespace Kar
         private readonly Dictionary<TabViewModel, ChromiumWebBrowser> _browserCache = new Dictionary<TabViewModel, ChromiumWebBrowser>();
         private readonly Dictionary<TabViewModel, Homepage.HomeBridgeCStoJS> _homeBridgeCache = new Dictionary<TabViewModel, Homepage.HomeBridgeCStoJS>();
         private readonly Dictionary<TabViewModel, long> _tabIdleStartedAt = new Dictionary<TabViewModel, long>();
+        private readonly Dictionary<TabViewModel, DateTime> _tabPreviewCapturedAt = new Dictionary<TabViewModel, DateTime>();
+        private readonly HashSet<TabViewModel> _tabPreviewCaptureInProgress = new HashSet<TabViewModel>();
         private readonly DispatcherTimer _tabLifecycleTimer = new DispatcherTimer
         {
             Interval = TimeSpan.FromSeconds(15)
@@ -88,6 +91,8 @@ namespace Kar
                     foreach (TabViewModel oldTab in e.OldItems)
                     {
                         _tabIdleStartedAt.Remove(oldTab);
+                        _tabPreviewCapturedAt.Remove(oldTab);
+                        _tabPreviewCaptureInProgress.Remove(oldTab);
                         DoDelCache(oldTab);
                     }
                 }
@@ -389,8 +394,29 @@ namespace Kar
                 if (e.PropertyName == nameof(ViewModel.SelectedTab))
                 {
                     UpdateSelectedTabLifecycle();
+                    if (_devToolsVisible && _devToolsTab != ViewModel.SelectedTab)
+                    {
+                        if (_devToolsTab is not null &&
+                            _browserCache.TryGetValue(_devToolsTab, out var devToolsBrowser) &&
+                            devToolsBrowser.IsBrowserInitialized)
+                        {
+                            devToolsBrowser.GetBrowser().CloseDevTools();
+                        }
+
+                        _devToolsVisible = false;
+                        _devToolsTab = null;
+                        CloseDevTools();
+                    }
                     UpdBrowserUI();
                     //UpdDevTools();
+                }
+                else if (e.PropertyName == nameof(ViewModel.SelectedSearchSystem))
+                {
+                    Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+                    {
+                        UrlTextBox.Focus();
+                        UrlTextBox.SelectAll();
+                    }));
                 }
             };
         }
@@ -620,8 +646,14 @@ namespace Kar
 
             newBrowser.JavascriptObjectRepository.Settings.LegacyBindingEnabled = true;
             newBrowser.JavascriptObjectRepository.Register("SettingsHandler", new SettingBridge(), options: BindingOptions.DefaultBinder);
-            newBrowser.JavascriptObjectRepository.Register("csharpSettingsBridge", ViewModel.AppSettingsBridge, options: BindingOptions.DefaultBinder);
-            newBrowser.JavascriptObjectRepository.Register("HistoryBridgeCStoJS", new HistoryPage.HistoryBridge(), options: BindingOptions.DefaultBinder);
+            newBrowser.JavascriptObjectRepository.Register(
+                "csharpSettingsBridge",
+                new Settings.BrowserSettingsBridge(ViewModel.AppSettingsBridge, newBrowser),
+                options: BindingOptions.DefaultBinder);
+            newBrowser.JavascriptObjectRepository.Register(
+                "HistoryBridgeCStoJS",
+                new HistoryPage.HistoryBridge(newBrowser),
+                options: BindingOptions.DefaultBinder);
             var homeBridge = new Homepage.HomeBridgeCStoJS(
                 newBrowser,
                 query => ViewModel.FormatSearchQuery(query, selectedTab.CurrentSearchEngine));
@@ -901,15 +933,8 @@ namespace Kar
                 return;
             }
 
-            int width = Math.Max(
-                1,
-                (int)DevToolsHost.ActualWidth
-            );
-
-            int height = Math.Max(
-                1,
-                (int)DevToolsHost.ActualHeight
-            );
+            int width = DevToolsHost.WidthInPixels;
+            int height = DevToolsHost.HeightInPixels;
 
             var windowInfo = new WindowInfo();
 
@@ -936,7 +961,73 @@ namespace Kar
             {
                 DevToolsHost.UpdateLayout();
                 DevToolsHost.ResizeDevTools();
+                DevToolsHost.Focus();
             }));
+        }
+
+        private async void TabPreviewToolTip_Opened(object sender, RoutedEventArgs e)
+        {
+            if (sender is not ToolTip toolTip ||
+                toolTip.DataContext is not TabViewModel tab ||
+                !_browserCache.TryGetValue(tab, out ChromiumWebBrowser? browser) ||
+                !browser.IsBrowserInitialized)
+            {
+                return;
+            }
+
+            if (tab.PreviewImage is not null &&
+                _tabPreviewCapturedAt.TryGetValue(tab, out DateTime capturedAt) &&
+                DateTime.UtcNow - capturedAt < TimeSpan.FromSeconds(5))
+            {
+                return;
+            }
+            if (!_tabPreviewCaptureInProgress.Add(tab))
+            {
+                return;
+            }
+
+            string? capturedUrl = tab.Url;
+            byte[]? screenshot = null;
+            try
+            {
+                using var devToolsClient = browser.GetDevToolsClient();
+                var screenshotResponse = await devToolsClient.Page
+                    .CaptureScreenshotAsync(CefSharp.DevTools.Page.CaptureScreenshotFormat.Jpeg, 60)
+                    .ConfigureAwait(true);
+                byte[] capturedScreenshot = screenshotResponse.Data;
+                screenshot = capturedScreenshot;
+
+                if (!_browserCache.TryGetValue(tab, out ChromiumWebBrowser? currentBrowser) ||
+                    !ReferenceEquals(currentBrowser, browser) ||
+                    !string.Equals(tab.Url, capturedUrl, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                using var stream = new System.IO.MemoryStream(capturedScreenshot);
+                var preview = new BitmapImage();
+                preview.BeginInit();
+                preview.CacheOption = BitmapCacheOption.OnLoad;
+                preview.DecodePixelWidth = 256;
+                preview.StreamSource = stream;
+                preview.EndInit();
+                preview.Freeze();
+
+                tab.PreviewImage = preview;
+                _tabPreviewCapturedAt[tab] = DateTime.UtcNow;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[TabPreview] Screenshot capture failed: {ex.GetType().Name}");
+            }
+            finally
+            {
+                _tabPreviewCaptureInProgress.Remove(tab);
+                if (screenshot is not null)
+                {
+                    Array.Clear(screenshot);
+                }
+            }
         }
 
         private void CloseDevTools()
@@ -1280,6 +1371,12 @@ namespace Kar
             if (btnBorder == null) return;
 
             e.Handled = true;
+            if (!SystemParameters.ClientAreaAnimation)
+            {
+                ViewModel.AddTabCommand.Execute(null);
+                return;
+            }
+
             //Получение точных координат кнопки
             System.Windows.Point btnInTopBar = btnBorder.TransformToAncestor(TopBar).Transform(new System.Windows.Point(0, 0));
             System.Windows.Point canvasInTopBar = AnimationOverlay.TransformToAncestor(TopBar).Transform(new System.Windows.Point(0, 0));
@@ -1325,7 +1422,7 @@ namespace Kar
             AnimationOverlay.Children.Add(ghostOriginal);
 
             Storyboard sb = new Storyboard();
-            Duration duration = new Duration(TimeSpan.FromMilliseconds(125));
+            Duration duration = new Duration(TimeSpan.FromMilliseconds(220));
             CubicEase easing = new CubicEase { EasingMode = EasingMode.EaseOut };
 
             // Ориг кнопка уежает вправо на ширину вкладки
@@ -1379,7 +1476,10 @@ namespace Kar
 
             try
             {
-                browser.JavascriptObjectRepository.Register("csharpSettingsBridge", ViewModel.AppSettingsBridge, options: BindingOptions.DefaultBinder);
+                browser.JavascriptObjectRepository.Register(
+                    "csharpSettingsBridge",
+                    new Settings.BrowserSettingsBridge(ViewModel.AppSettingsBridge, browser),
+                    options: BindingOptions.DefaultBinder);
             }
             catch (Exception ex)
             {

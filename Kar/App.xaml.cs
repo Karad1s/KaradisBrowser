@@ -1,6 +1,8 @@
 using CefSharp;
 using CefSharp.Wpf;
+using Kar.Bookmarks;
 using Kar.HistoryPage;
+using Kar.Settings;
 using System.IO;
 using System.Diagnostics;
 using System.Threading.Tasks;
@@ -18,6 +20,9 @@ namespace Kar
         /// Репозиторий для хранения и управления историей поиска и посещений.
         /// </summary>
         public static ISearchHistoryRepository HistoryRepo { get; private set; } = null!;
+        public static IBookmarkRepository BookmarksRepo { get; private set; } = null!;
+        public static IBrowserDataImportService BrowserDataImporter { get; private set; } = null!;
+        public static PasswordVaultService PasswordVault { get; private set; } = null!;
 
         /// <summary>
         /// Вызывается при запуске приложения. Инициализирует CefSharp (Chromium Embedded Framework),
@@ -30,17 +35,50 @@ namespace Kar
             var startupTimer = Stopwatch.StartNew();
 
             SQLitePCL.Batteries.Init();
-            HistoryRepo = new SqliteSearchHistoryRepository("history.db");
+            string browserDataDirectory = BrowserConfig.UserDataDir;
+            IReadOnlyList<string> migrationWarnings = Array.Empty<string>();
+            try
+            {
+                migrationWarnings = await BrowserUserDataMigration.MigrateAsync(
+                    AppDomain.CurrentDomain.BaseDirectory,
+                    Environment.CurrentDirectory,
+                    browserDataDirectory,
+                    FileSettingsService.DefaultSettingsJson);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    $"Не удалось перенести пользовательские данные в папку профиля. " +
+                    $"Исходные файлы сохранены, но могут остаться в старой папке приложения.\n\n{ex.Message}",
+                    "Перенос пользовательских данных",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+
+            if (migrationWarnings.Count > 0)
+            {
+                MessageBox.Show(
+                    "Некоторые старые файлы данных не удалось перенести или удалить из папки приложения. " +
+                    $"Закройте другие экземпляры браузера и проверьте их вручную: {string.Join(", ", migrationWarnings)}",
+                    "Перенос пользовательских данных",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+
+            HistoryRepo = new SqliteSearchHistoryRepository(BrowserConfig.HistoryDbPath);
+            BookmarksRepo = new SqliteBookmarkRepository(
+                Path.Combine(browserDataDirectory, "bookmarks.db"));
+            BrowserDataImporter = new BrowserDataImportService(HistoryRepo, BookmarksRepo);
+            PasswordVault = new PasswordVaultService(
+                Path.Combine(browserDataDirectory, "password-vault.json"));
             var historyTimer = Stopwatch.StartNew();
             Task historyInitialization = Task.Run(() => HistoryRepo.InitializeAsync());
+            Task bookmarksInitialization = Task.Run(() => BookmarksRepo.InitializeAsync());
 
             // Настройка параметров CefSettings для оптимизации производительности
             CefSettings settings = new CefSettings();
 
-            settings.CachePath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "KaradisBrowser",
-                "CEF");
+            settings.CachePath = Path.Combine(browserDataDirectory, "CEF");
 
             // Включение аппаратного ускорения GPU и растеризации
             settings.CefCommandLineArgs.Add("enable_gpu", "1");
@@ -65,7 +103,7 @@ namespace Kar
             }
             Debug.WriteLine($"[Startup] CEF инициализирован за {cefTimer.ElapsedMilliseconds} мс.");
 
-            await historyInitialization;
+            await Task.WhenAll(historyInitialization, bookmarksInitialization);
             Debug.WriteLine($"[Startup] База истории готова за {historyTimer.ElapsedMilliseconds} мс.");
 
             var mainWindow = new MainWindow();
@@ -81,6 +119,7 @@ namespace Kar
         /// <param name="e">Аргументы события выхода.</param>
         protected override void OnExit(ExitEventArgs e)
         {
+            PasswordVault?.Dispose();
             // Корректное освобождение ресурсов и завершение процессов CefSharp
             Cef.Shutdown();
             base.OnExit(e);

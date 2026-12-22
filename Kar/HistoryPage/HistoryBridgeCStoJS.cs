@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Threading.Tasks;
+using CefSharp.Wpf;
 
 namespace Kar.HistoryPage
 {
@@ -10,15 +11,30 @@ namespace Kar.HistoryPage
     /// </summary>
     public class HistoryBridge
     {
-        /// <summary>
-        /// Асинхронно получает полную историю посещений.
-        /// Данные сериализуются в формат JSON для удобной обработки на стороне JavaScript.
-        /// </summary>
-        /// <returns>JSON-строка, содержащая массив объектов истории.</returns>
-        public async Task<string> GetHistory()
+        private const int PageSize = 50;
+        private readonly ChromiumWebBrowser _browser;
+
+        public HistoryBridge(ChromiumWebBrowser browser)
         {
-            var history = await App.HistoryRepo.GetHistoryAsync();
-            return System.Text.Json.JsonSerializer.Serialize(history);
+            _browser = browser ?? throw new ArgumentNullException(nameof(browser));
+        }
+
+        public async Task<string> GetHistoryPage(string? searchText, int pageNumber)
+        {
+            if (!await IsHistoryPageAsync().ConfigureAwait(false))
+            {
+                return System.Text.Json.JsonSerializer.Serialize(new HistoryPageResult([], 0));
+            }
+
+            if (pageNumber < 0 || pageNumber > int.MaxValue / PageSize)
+            {
+                throw new ArgumentOutOfRangeException(nameof(pageNumber));
+            }
+
+            HistoryPageResult page = await Task.Run(() =>
+                    App.HistoryRepo.GetHistoryPageAsync(searchText ?? string.Empty, pageNumber * PageSize, PageSize))
+                .ConfigureAwait(false);
+            return System.Text.Json.JsonSerializer.Serialize(page);
         }
 
         /// <summary>
@@ -27,6 +43,11 @@ namespace Kar.HistoryPage
         /// <returns>Задача, представляющая асинхронную операцию.</returns>
         public async Task ClearHistoryAsync()
         {
+            if (!await IsHistoryPageAsync().ConfigureAwait(false))
+            {
+                return;
+            }
+
             await App.HistoryRepo.ClearAsync();
         }
 
@@ -37,6 +58,11 @@ namespace Kar.HistoryPage
         /// <returns>Задача, представляющая асинхронную операцию.</returns>
         public async Task DeleteItem(string url)
         {
+            if (!await IsHistoryPageAsync().ConfigureAwait(false))
+            {
+                return;
+            }
+
             await App.HistoryRepo.DeleteItemAsync(url);
         }
 
@@ -47,8 +73,46 @@ namespace Kar.HistoryPage
         /// <returns>JSON-строка, содержащая массив популярных сайтов.</returns>
         public async Task<string> GetPopularSites(int limit)
         {
+            bool isHomepage = await _browser.Dispatcher
+                .InvokeAsync(() => IsHomepageUrl(_browser.Address))
+                .Task
+                .ConfigureAwait(false);
+            if (!isHomepage)
+            {
+                return "[]";
+            }
+
             var popularSites = await App.HistoryRepo.GetPopularSitesAsync(limit);
             return System.Text.Json.JsonSerializer.Serialize(popularSites);
+        }
+
+        private Task<bool> IsHistoryPageAsync()
+        {
+            return _browser.Dispatcher
+                .InvokeAsync(() => IsPageUrl(_browser.Address, BrowserConfig.HistoryHtmlPath))
+                .Task;
+        }
+
+        private static bool IsHomepageUrl(string url)
+        {
+            return IsPageUrl(url, BrowserConfig.HomepageHtmlPath);
+        }
+
+        private static bool IsPageUrl(string url, string expectedPath)
+        {
+            try
+            {
+                return Uri.TryCreate(url, UriKind.Absolute, out Uri? address) &&
+                    address.IsFile &&
+                    string.Equals(
+                        Path.GetFullPath(address.LocalPath),
+                        Path.GetFullPath(expectedPath),
+                        StringComparison.OrdinalIgnoreCase);
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
         }
     }
 }
